@@ -9,7 +9,7 @@
 - [x] 3. **Add date, amount and refund record tests** (R11–R14, 25 min). Files: `tests/test_store.py`. Done when: R11-a through R14-b are represented, including direct issue refusals and next-ID checks.
 - [x] 4. **Add ticket and store isolation tests, run the red suite** (R15–R18, 25 min). Files: `tests/test_store.py`. Done when: All criteria are mapped, the new tests fail because Feature 1 is missing, and the red tests are committed.
 - [x] 5. **Build free-text redaction** (R4–R5, 25 min). Files: `copilot/safety.py`. Done when: Direct masking cases in R5 pass, including unchanged IDs and prices.
-- [ ] 6. **Build normalization and order lookup** (R1–R5, R18, 30 min). Files: `copilot/store.py`. Done when: Orders are read from fixtures, complete lookups are returned, and R1–R4 order cases pass.
+- [x] 6. **Build normalization and order lookup** (R1–R5, R18, 30 min). Files: `copilot/store.py`. Done when: Orders are read from fixtures, complete lookups are returned, and R1–R4 order cases pass.
 - [ ] 7. **Build product search** (R6, 15 min). Files: `copilot/store.py`. Done when: Name and SKU searches return the contract fields, respect the cap, and pass R6.
 - [ ] 8. **Build read-only refund eligibility** (R7–R13, 30 min). Files: `copilot/store.py`. Done when: Eligibility, reasons, dates and amount checks pass. Checking alone adds no record.
 - [ ] 9. **Build refund issue and listing** (R12–R14, R18, 25 min). Files: `copilot/store.py`. Done when: Issue reuses the validation, duplicate and refused requests leave records intact, and successful IDs are sequential.
