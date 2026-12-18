@@ -71,3 +71,23 @@ class Store:
             "delivery_fee": order["delivery_fee"],
             "total": order["total"],
         }
+
+    def find_products(self, query: str) -> list[dict[str, Any]]:
+        """Find up to five products by a partial name or SKU."""
+        query = query.strip().casefold()
+        if not query:
+            return []
+
+        matches = []
+        for product in self._products.values():
+            if query in product["name"].casefold() or query in product["sku"].casefold():
+                matches.append({
+                    "sku": product["sku"],
+                    "name": product["name"],
+                    "category": product["category"],
+                    "price": product["price"],
+                    "in_stock": product["in_stock"],
+                })
+                if len(matches) == 5:
+                    break
+        return matches
