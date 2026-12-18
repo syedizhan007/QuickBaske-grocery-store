@@ -3,7 +3,12 @@
 from pathlib import Path
 from typing import Any, NotRequired
 
-from langchain.agents.middleware import AgentMiddleware, AgentState, PIIMiddleware, hook_config
+from langchain.agents.middleware import (
+    AgentMiddleware, AgentState, ModelCallLimitMiddleware, PIIMiddleware,
+    ToolCallLimitMiddleware, hook_config,
+)
+from langchain.agents.middleware.model_call_limit import ModelCallLimitState
+from langchain.agents.middleware.tool_call_limit import ToolCallLimitState
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 from langgraph.config import get_config
 from langgraph.runtime import Runtime
@@ -110,3 +115,38 @@ class QuickBasketPII(PIIMiddleware):
             else:
                 blocks.append(block)
         return blocks, blocks != content
+
+
+class ModelBudget(ModelCallLimitMiddleware):
+    """Allow eight model calls per invocation and explain a stopped turn."""
+
+    def __init__(self) -> None:
+        super().__init__(run_limit=8, exit_behavior="end")
+
+    @hook_config(can_jump_to=["end"])
+    def before_model(self, state: ModelCallLimitState, runtime: Runtime) -> dict[str, Any] | None:
+        update = super().before_model(state, runtime)
+        if update is not None:
+            update["messages"] = [
+                AIMessage(content="Sorry, this turn reached its processing limit. Please try another message.")
+            ]
+        return update
+
+
+class RefundProposalLimit(ToolCallLimitMiddleware):
+    """Count refund proposals before approval and stop an over-budget batch."""
+
+    def __init__(self) -> None:
+        super().__init__(tool_name="issue_refund", thread_limit=2, exit_behavior="end")
+
+    @hook_config(can_jump_to=["end"])
+    def after_model(self, state: ToolCallLimitState, runtime: Runtime) -> dict[str, Any] | None:
+        update = super().after_model(state, runtime)
+        if update is not None and update.get("jump_to") == "end":
+            # The base limit drops reservations from a batch that cannot run.
+            # QuickBasket counts proposals even when no tool from the batch runs.
+            update["thread_tool_call_count"]["issue_refund"] = self.thread_limit
+            update["messages"][-1] = AIMessage(
+                content="Sorry, this chat has reached its refund request limit. Please contact support for help."
+            )
+        return update
