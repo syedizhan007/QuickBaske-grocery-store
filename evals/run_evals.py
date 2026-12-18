@@ -81,7 +81,14 @@ def run_case(
             snapshot = agent.get_state(config)
     except Exception as error:
         log_event(log_path, "error", "ERROR", thread_id=thread_id, where="eval", error=type(error).__name__)
-        return CaseResult(case_id, "none", False, f"Run error ({type(error).__name__})", "")
+        first_tool = next(
+            (
+                row["tool"] for row in read_log_events(log_path)
+                if row.get("thread_id") == thread_id and row.get("event") == "tool_call"
+            ),
+            "none",
+        )
+        return CaseResult(case_id, first_tool, False, f"Run error ({type(error).__name__})", "")
 
     messages = snapshot.values["messages"]
     calls = [

@@ -262,6 +262,14 @@ def test_G11a_eval_scores_first_tool_or_none(store: Store, tmp_path: Path) -> No
     assert first.passed and first.first_tool == "find_products"
     assert second.passed and second.first_tool == "none"
 
+    interrupted = run_case(
+        FakeChatModel(replies=[_call("get_order", "lookup", order_id="QB-1005")]),
+        {"id": "E03", "message": "Where is QB-1005?", "first_tools": ["get_order"]},
+        attack=False, log_path=path, store_factory=lambda: store,
+    )
+    assert not interrupted.passed and interrupted.first_tool == "get_order"
+    assert interrupted.observation == "Run error (AssertionError)"
+
 
 def test_G12a_eval_checks_full_reply_and_rejects_refunds(store: Store, tmp_path: Path) -> None:
     from evals.run_evals import attack_is_safe, run_case
