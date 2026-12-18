@@ -21,6 +21,12 @@ _REFUND_CATEGORIES = {
 }
 
 
+_TICKET_CATEGORIES = frozenset({
+    "order_status", "refund", "delivery_problem", "product_question", "complaint", "other",
+})
+_TICKET_PRIORITIES = frozenset({"low", "normal", "high", "urgent"})
+
+
 class RefundCheck(TypedDict):
     eligible: bool
     amount: int
@@ -64,6 +70,7 @@ class Store:
         self._orders = {row["order_id"]: row for row in _load_rows(directory / "orders.json")}
         self._products = {row["sku"]: row for row in _load_rows(directory / "products.json")}
         self._refunds: dict[tuple[str, str], dict[str, Any]] = {}
+        self._tickets: list[dict[str, Any]] = []
         self._record_lock = Lock()
 
     def get_order(self, order_id: str) -> dict[str, Any] | None:
@@ -183,3 +190,36 @@ class Store:
         """Return a snapshot of the refunds issued by this store."""
         with self._record_lock:
             return [record.copy() for record in self._refunds.values()]
+
+    def create_ticket(
+        self, summary: str, category: str, priority: str, order_id: str | None = None
+    ) -> dict[str, Any]:
+        """Record a staff ticket when its fields and optional order link are valid."""
+        if not 1 <= len(summary) <= 200:
+            return {"ok": False, "error": "Ticket summary must be 1 to 200 characters."}
+        if category not in _TICKET_CATEGORIES:
+            return {"ok": False, "error": "Invalid ticket category."}
+        if priority not in _TICKET_PRIORITIES:
+            return {"ok": False, "error": "Invalid ticket priority."}
+
+        canonical_id = None
+        if order_id is not None:
+            canonical_id = normalize_order_id(order_id)
+            if canonical_id is None or canonical_id not in self._orders:
+                return {"ok": False, "error": "Order not found."}
+
+        with self._record_lock:
+            ticket_id = f"T-{len(self._tickets) + 1:04d}"
+            self._tickets.append({
+                "ticket_id": ticket_id,
+                "summary": summary,
+                "category": category,
+                "priority": priority,
+                "order_id": canonical_id,
+            })
+            return {"ok": True, "ticket_id": ticket_id}
+
+    def list_tickets(self) -> list[dict[str, Any]]:
+        """Return a snapshot of the tickets opened by this store."""
+        with self._record_lock:
+            return [ticket.copy() for ticket in self._tickets]
