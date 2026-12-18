@@ -1,7 +1,7 @@
 # Spec: Support chat agent and logs
 
 - Feature: 02 Support chat agent and logs
-- Status: Checked
+- Status: Done
 
 ## 1. Goal
 
