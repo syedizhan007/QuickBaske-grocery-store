@@ -157,3 +157,29 @@ class Store:
             "amount": line["qty"] * line["price"],
             "message": "This item line is eligible for a refund.",
         }
+
+    def issue_refund(self, order_id: str, sku: str, reason: str) -> dict[str, Any]:
+        """Recheck eligibility and record one simulated refund if allowed."""
+        canonical_id = normalize_order_id(order_id) or ""
+        canonical_sku = sku.upper()
+        canonical_reason = _normalize_reason(reason)
+        with self._record_lock:
+            check = self._check_refund(canonical_id, canonical_sku, canonical_reason)
+            if not check["eligible"]:
+                return {"ok": False, "error": check["message"]}
+
+            refund_id = f"RF-{len(self._refunds) + 1:04d}"
+            amount = check["amount"]
+            self._refunds[(canonical_id, canonical_sku)] = {
+                "refund_id": refund_id,
+                "order_id": canonical_id,
+                "sku": canonical_sku,
+                "reason": canonical_reason,
+                "amount": amount,
+            }
+            return {"ok": True, "refund_id": refund_id, "amount": amount}
+
+    def list_refunds(self) -> list[dict[str, Any]]:
+        """Return a snapshot of the refunds issued by this store."""
+        with self._record_lock:
+            return [record.copy() for record in self._refunds.values()]
