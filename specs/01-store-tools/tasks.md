@@ -11,7 +11,7 @@
 - [x] 5. **Build free-text redaction** (R4–R5, 25 min). Files: `copilot/safety.py`. Done when: Direct masking cases in R5 pass, including unchanged IDs and prices.
 - [x] 6. **Build normalization and order lookup** (R1–R5, R18, 30 min). Files: `copilot/store.py`. Done when: Orders are read from fixtures, complete lookups are returned, and R1–R4 order cases pass.
 - [x] 7. **Build product search** (R6, 15 min). Files: `copilot/store.py`. Done when: Name and SKU searches return the contract fields, respect the cap, and pass R6.
-- [ ] 8. **Build read-only refund eligibility** (R7–R13, 30 min). Files: `copilot/store.py`. Done when: Eligibility, reasons, dates and amount checks pass. Checking alone adds no record.
+- [x] 8. **Build read-only refund eligibility** (R7–R13, 30 min). Files: `copilot/store.py`. Done when: Eligibility, reasons, dates and amount checks pass. Checking alone adds no record.
 - [ ] 9. **Build refund issue and listing** (R12–R14, R18, 25 min). Files: `copilot/store.py`. Done when: Issue reuses the validation, duplicate and refused requests leave records intact, and successful IDs are sequential.
 - [ ] 10. **Build ticket creation and listing** (R15–R18, 25 min). Files: `copilot/store.py`. Done when: Ticket checks, ID sequence and independent-store tests pass.
 - [ ] 11. **Run six manual checks** (R1–R5, R7–R12, 15 min). Files: Terminal and answer sheet. Done when: `qb1001` shows delivered, Rs 3,020 and masked phone. `QB-1018` has a redacted note. Kettle day 7 is eligible for Rs 6,500. Washing powder day 8 and tomatoes day 2 are refused. The sample phone text is redacted. Record actual outputs.

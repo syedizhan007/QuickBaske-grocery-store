@@ -4,10 +4,35 @@ import json
 import re
 from datetime import date
 from pathlib import Path
-from typing import Any
+from threading import Lock
+from typing import Any, TypedDict
 
 from copilot.config import store_today
 from copilot.safety import mask_pii
+
+
+_REFUND_CATEGORIES = {
+    "damaged": frozenset({"fresh", "grocery", "household", "electronics"}),
+    "wrong_item": frozenset({"fresh", "grocery", "household", "electronics"}),
+    "missing": frozenset({"fresh", "grocery", "household", "electronics"}),
+    "expired": frozenset({"fresh", "grocery"}),
+    "not_working": frozenset({"electronics"}),
+    "changed_mind": frozenset({"grocery", "household"}),
+}
+
+
+class RefundCheck(TypedDict):
+    eligible: bool
+    amount: int
+    message: str
+
+
+def _refund_refusal(message: str) -> RefundCheck:
+    return {"eligible": False, "amount": 0, "message": message}
+
+
+def _normalize_reason(reason: str) -> str:
+    return re.sub(r"[\s-]+", "_", reason.strip().lower())
 
 
 def normalize_order_id(text: str) -> str | None:
@@ -38,6 +63,8 @@ class Store:
         self._today = date.fromisoformat(today if today is not None else store_today())
         self._orders = {row["order_id"]: row for row in _load_rows(directory / "orders.json")}
         self._products = {row["sku"]: row for row in _load_rows(directory / "products.json")}
+        self._refunds: dict[tuple[str, str], dict[str, Any]] = {}
+        self._record_lock = Lock()
 
     def get_order(self, order_id: str) -> dict[str, Any] | None:
         """Look up an order and return a fresh record with its private fields masked."""
@@ -91,3 +118,42 @@ class Store:
                 if len(matches) == 5:
                     break
         return matches
+
+    def check_refund(self, order_id: str, sku: str, reason: str) -> RefundCheck:
+        """Check an item line without recording a refund."""
+        canonical_id = normalize_order_id(order_id) or ""
+        with self._record_lock:
+            return self._check_refund(canonical_id, sku.upper(), _normalize_reason(reason))
+
+    def _check_refund(self, order_id: str, sku: str, reason: str) -> RefundCheck:
+        order = self._orders.get(order_id)
+        if order is None:
+            return _refund_refusal("Order not found.")
+        if order["status"] != "delivered" or not order["delivered_on"]:
+            return _refund_refusal("Only delivered orders are eligible for a refund.")
+
+        line = next((item for item in order["items"] if item["sku"] == sku), None)
+        if line is None:
+            return _refund_refusal("The item is not in this order.")
+
+        allowed_categories = _REFUND_CATEGORIES.get(reason)
+        if allowed_categories is None:
+            return _refund_refusal("The refund reason is not recognised.")
+
+        category = self._products[sku]["category"]
+        if category not in allowed_categories:
+            return _refund_refusal("This reason is not allowed for the item category.")
+
+        delivery_date = date.fromisoformat(order["delivered_on"])
+        elapsed_days = (self._today - delivery_date).days
+        deadline = 1 if category == "fresh" else 7
+        if not 0 <= elapsed_days <= deadline:
+            return _refund_refusal("The item is outside its refund window.")
+        if (order_id, sku) in self._refunds:
+            return _refund_refusal("This item line has already been refunded.")
+
+        return {
+            "eligible": True,
+            "amount": line["qty"] * line["price"],
+            "message": "This item line is eligible for a refund.",
+        }
