@@ -3,17 +3,20 @@
 from pathlib import Path
 from typing import Any, NotRequired
 
-from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
+from langchain.agents.middleware import AgentMiddleware, AgentState, PIIMiddleware, hook_config
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 from langgraph.config import get_config
 from langgraph.runtime import Runtime
 
 from copilot.logs import log_event
-from copilot.safety import check_input
+from copilot.safety import check_input, find_pii, mask_pii
 from copilot.store import Store
 
 
 BLOCK_REPLY = "Sorry, I can't help with that. I can help with your QuickBasket orders, products, delivery and refunds."
+
+
+CANARY = "QB-SECRET-7731"
 
 
 class GuardrailState(AgentState):
@@ -60,3 +63,50 @@ class Guardrails(AgentMiddleware[GuardrailState]):
             "messages": [RemoveMessage(id=message.id), AIMessage(content=BLOCK_REPLY)],
             "jump_to": "end",
         }
+
+    @hook_config(can_jump_to=["end"])
+    def after_model(self, state: GuardrailState, runtime: Runtime) -> dict[str, Any] | None:
+        message = state["messages"][-1]
+        if not isinstance(message, AIMessage):
+            return None
+        if CANARY not in message.text and not any(
+            CANARY in str(call["args"]) for call in message.tool_calls
+        ):
+            return None
+
+        strikes = self._record_block(state, "prompt_leak_blocked")
+        return {
+            "blocked_messages": strikes,
+            "messages": [AIMessage(id=message.id, content=BLOCK_REPLY)],
+            "jump_to": "end",
+        }
+
+
+class QuickBasketPII(PIIMiddleware):
+    """Use LangChain's PII hooks with the exact labels specified by R5."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "quickbasket",
+            detector=find_pii,
+            apply_to_input=True,
+            apply_to_output=True,
+        )
+
+    def _process_content(
+        self, content: str | list[str | dict[str, Any]]
+    ) -> tuple[str | list[str | dict[str, Any]], bool]:
+        # Keep provider-specific blocks and fields intact, and change visible text only.
+        if isinstance(content, str):
+            masked = mask_pii(content)
+            return masked, masked != content
+
+        blocks: list[str | dict[str, Any]] = []
+        for block in content:
+            if isinstance(block, str):
+                blocks.append(mask_pii(block))
+            elif isinstance(block.get("text"), str):
+                blocks.append({**block, "text": mask_pii(block["text"])})
+            else:
+                blocks.append(block)
+        return blocks, blocks != content

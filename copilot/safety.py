@@ -1,6 +1,7 @@
 """Redact the personal data formats supported by QuickBasket."""
 
 import re
+from typing import TypedDict
 
 
 _PII = re.compile(
@@ -12,6 +13,21 @@ _PII = re.compile(
     r"|(?P<PHONE>(?<![\d+])(?:03|\+92[ -]?3)[0-9]{2}[ -]?[0-9]{7}(?!\d))",
     re.IGNORECASE,
 )
+
+
+class PersonalDataMatch(TypedDict):
+    type: str
+    value: str
+    start: int
+    end: int
+
+
+def find_pii(text: str) -> list[PersonalDataMatch]:
+    """Return the same matched spans used by free-text redaction."""
+    return [
+        {"type": match.lastgroup or "", "value": match[0], "start": match.start(), "end": match.end()}
+        for match in _PII.finditer(text)
+    ]
 
 
 def mask_pii(text: str) -> str:
