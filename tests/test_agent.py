@@ -87,7 +87,10 @@ def test_R24a_tool_contract(
             assert all(payload[key] == value for key, value in expected.items())
 
 
-def test_R25a_policy_and_behavior_in_prompt(store: Store, tmp_path: Path) -> None:
+def test_R25a_policy_and_behavior_in_prompt(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("STORE_TODAY", "2026-12-21")
     model = FakeChatModel(replies=["Delivery is free from Rs 5,000."])
     build_agent(model, store, log_path=tmp_path / "log.jsonl").invoke(
         _turn("Is delivery free?"), config=_thread()
@@ -99,7 +102,7 @@ def test_R25a_policy_and_behavior_in_prompt(store: Store, tmp_path: Path) -> Non
     assert "2026-12-21" in prompt.text
     for fragment in (
         "use tools", "order fact", "check_refund", "English", "Urdu", "Roman Urdu",
-        "only about QuickBasket", "create_ticket",
+        "only about QuickBasket", "create_ticket", "Ask for an order ID", "Never guess an ID",
     ):
         assert fragment.casefold() in prompt.text.casefold()
 

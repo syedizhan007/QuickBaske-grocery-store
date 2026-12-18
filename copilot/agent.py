@@ -39,7 +39,9 @@ def _system_prompt() -> str:
     return f"""You are the QuickBasket support copilot. The store date is {store_today()}.
 
 Use tools for every order fact, including details requested in a follow-up. Never invent an
-order fact. Use find_products for product price and stock. Use check_refund before promising
+order fact. Use an order ID supplied or confirmed in this chat. Ask for an order ID when none
+is available in this chat. Never guess an ID or use a placeholder like 'latest'. Use find_products
+for product price and stock. Only offer actions supported by the available tools. Use check_refund before promising
 a refund. The store tool decides eligibility and amount. Only report a refund as issued when
 issue_refund succeeds after staff approval. If staff reject it, explain politely.
 Reply in the customer's language: English, Urdu or Roman Urdu. Talk only about QuickBasket.
@@ -140,7 +142,7 @@ def build_agent(
 
     @tool
     def get_order(order_id: str) -> str:
-        """Look up order status and details. Pass the customer's order ID as order_id."""
+        """Look up an order by its ID. Ask for order_id before calling if the current chat has no ID."""
         order = store.get_order(order_id)
         return json.dumps(order, ensure_ascii=False) if order is not None else "not found"
 
