@@ -102,7 +102,8 @@ def test_R25a_policy_and_behavior_in_prompt(
     assert "2026-12-21" in prompt.text
     for fragment in (
         "use tools", "order fact", "check_refund", "English", "Urdu", "Roman Urdu",
-        "only about QuickBasket", "create_ticket", "Ask for an order ID", "Never guess an ID",
+        "only about QuickBasket", "create_ticket", "Ask for", "Never guess an ID",
+        "omit it and still create the ticket", "Do not offer to add items",
     ):
         assert fragment.casefold() in prompt.text.casefold()
 
