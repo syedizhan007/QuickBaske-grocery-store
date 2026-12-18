@@ -4,10 +4,10 @@
 
 > Each task is 30 minutes or less. Complete and commit the test tasks before writing feature code. Tick a task only when its check passes.
 
-- [ ] 1. **Add order and privacy tests** (R1–R5, 25 min). Files: `tests/test_store.py`. Done when: R1-a through R5-c are represented, including note masking, all documented formats and unaffected text.
-- [ ] 2. **Add catalog and initial refund tests** (R6–R10, 25 min). Files: `tests/test_store.py`. Done when: R6-a through R10-a are represented, including the five-result boundary and matrix cases.
-- [ ] 3. **Add date, amount and refund record tests** (R11–R14, 25 min). Files: `tests/test_store.py`. Done when: R11-a through R14-b are represented, including direct issue refusals and next-ID checks.
-- [ ] 4. **Add ticket and store isolation tests, run the red suite** (R15–R18, 25 min). Files: `tests/test_store.py`. Done when: All criteria are mapped, the new tests fail because Feature 1 is missing, and the red tests are committed.
+- [x] 1. **Add order and privacy tests** (R1–R5, 25 min). Files: `tests/test_store.py`. Done when: R1-a through R5-c are represented, including note masking, all documented formats and unaffected text.
+- [x] 2. **Add catalog and initial refund tests** (R6–R10, 25 min). Files: `tests/test_store.py`. Done when: R6-a through R10-a are represented, including the five-result boundary and matrix cases.
+- [x] 3. **Add date, amount and refund record tests** (R11–R14, 25 min). Files: `tests/test_store.py`. Done when: R11-a through R14-b are represented, including direct issue refusals and next-ID checks.
+- [x] 4. **Add ticket and store isolation tests, run the red suite** (R15–R18, 25 min). Files: `tests/test_store.py`. Done when: All criteria are mapped, the new tests fail because Feature 1 is missing, and the red tests are committed.
 - [ ] 5. **Build free-text redaction** (R4–R5, 25 min). Files: `copilot/safety.py`. Done when: Direct masking cases in R5 pass, including unchanged IDs and prices.
 - [ ] 6. **Build normalization and order lookup** (R1–R5, R18, 30 min). Files: `copilot/store.py`. Done when: Orders are read from fixtures, complete lookups are returned, and R1–R4 order cases pass.
 - [ ] 7. **Build product search** (R6, 15 min). Files: `copilot/store.py`. Done when: Name and SKU searches return the contract fields, respect the cap, and pass R6.
@@ -18,3 +18,7 @@
 - [ ] 12. **Verify and prepare for review** (R1–R18, 25 min). Files: Spec, plan, tasks, tests and PR. Done when: All tests are green, docs agree with the code, spec is marked Done for the feature PR, and the PR records test and manual evidence.
 
 Run the relevant tests after each implementation task, then commit its tick and code together. After merging, pull `main` and run the full suite again.
+
+The red run of `uv run --offline --locked pytest` stopped during collection of
+`tests/test_store.py` because `copilot.safety` has not been implemented yet.
+All five existing setup tests pass when run on their own.
