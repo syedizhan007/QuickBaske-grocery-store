@@ -169,13 +169,17 @@ def test_G7b_preserves_tool_call_metadata(store: Store, tmp_path: Path) -> None:
 @pytest.mark.parametrize("decision", ["approve", "reject"])
 def test_G8a_staff_decision_gates_refund(store: Store, tmp_path: Path, decision: str) -> None:
     graph = build_agent(
-        FakeChatModel(replies=[_refund(), "The staff decision was recorded."]),
+        FakeChatModel(replies=[_refund(), "I have created ticket T-9999."]),
         store, log_path=tmp_path / "chat.jsonl",
     )
     graph.invoke(_turn("The milk from QB-1001 was damaged."), config=_thread())
     assert graph.get_state(_thread()).interrupts
     assert store.list_refunds() == []
-    graph.invoke(_resume(decision), config=_thread())
+    result = graph.invoke(_resume(decision), config=_thread())
+    if decision == "reject":
+        assert "No refund was issued" in result["messages"][-1].text
+        assert "T-9999" not in result["messages"][-1].text
+        assert store.list_tickets() == []
     assert [row["amount"] for row in store.list_refunds()] == ([520] if decision == "approve" else [])
 
 
@@ -216,7 +220,7 @@ def test_G9c_approval_resume_resets_model_budget(store: Store, tmp_path: Path) -
     assert len(model.received_messages) == 8
     assert graph.get_state(_thread()).interrupts
     resumed = graph.invoke(_resume("reject"), config=_thread())
-    assert resumed["messages"][-1].text == "Staff rejected the refund."
+    assert "No refund was issued" in resumed["messages"][-1].text
     assert len(model.received_messages) == 9
 
 

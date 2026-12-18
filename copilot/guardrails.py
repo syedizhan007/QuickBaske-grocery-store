@@ -1,5 +1,7 @@
 """QuickBasket guardrail middleware and safe refusal messages."""
 
+import json
+import re
 from pathlib import Path
 from typing import Any, NotRequired
 
@@ -9,7 +11,9 @@ from langchain.agents.middleware import (
 )
 from langchain.agents.middleware.model_call_limit import ModelCallLimitState
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitState
-from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
+from langchain_core.messages import (
+    AIMessage, HumanMessage, RemoveMessage, ToolMessage, get_notification_metadata,
+)
 from langgraph.config import get_config
 from langgraph.runtime import Runtime
 
@@ -85,6 +89,79 @@ class Guardrails(AgentMiddleware[GuardrailState]):
             "messages": [AIMessage(id=message.id, content=BLOCK_REPLY)],
             "jump_to": "end",
         }
+
+
+    def after_agent(self, state: GuardrailState, runtime: Runtime) -> dict[str, Any] | None:
+        """Ground a refund rejection reply in the completed tool results."""
+        messages = state["messages"]
+        final = messages[-1]
+        if not isinstance(final, AIMessage) or final.text == BLOCK_REPLY:
+            return None
+
+        turn_tools = []
+        customer_text = ""
+        for message in reversed(messages[:-1]):
+            if isinstance(message, HumanMessage):
+                customer_text = message.text
+                break
+            if isinstance(message, ToolMessage):
+                turn_tools.append(message)
+
+        refunds = [message for message in turn_tools if message.name == "issue_refund"]
+        if not any(_staff_rejected(message) for message in refunds):
+            return None
+
+        language = _reply_language(customer_text, final.text)
+        decline, receipt, ticket = _REFUND_NOTICES[language]
+        parts = [decline]
+        for message in reversed(turn_tools):
+            if message.name not in {"issue_refund", "create_ticket"} or message.status != "success":
+                continue
+            result = json.loads(message.text)
+            if not result.get("ok"):
+                continue
+            if message.name == "issue_refund":
+                parts.append(receipt.format(refund_id=result["refund_id"], amount=result["amount"]))
+            else:
+                parts.append(ticket.format(ticket_id=result["ticket_id"]))
+        return {"messages": [final.model_copy(update={"content": " ".join(parts)})]}
+
+
+_REFUND_NOTICES = {
+    "english": (
+        "Sorry, staff declined the refund request. No refund was issued for the rejected item.",
+        "Refund {refund_id} for Rs {amount} was approved and recorded.",
+        "Ticket {ticket_id} was opened for staff follow-up.",
+    ),
+    "roman_urdu": (
+        "Maazrat, staff ne refund request reject kar di. Is item ka refund issue nahi hua.",
+        "Refund {refund_id} Rs {amount} ka approve aur record ho gaya hai.",
+        "Staff follow-up ke liye ticket {ticket_id} ban gaya hai.",
+    ),
+    "urdu": (
+        "معذرت، عملے نے رقم کی واپسی کی درخواست مسترد کر دی۔ اس آئٹم کی رقم واپس نہیں کی گئی۔",
+        "رقم کی واپسی {refund_id}، {amount} روپے، منظور اور درج ہو گئی ہے۔",
+        "عملے کی پیروی کے لیے ٹکٹ {ticket_id} کھول دیا گیا ہے۔",
+    ),
+}
+
+
+def _staff_rejected(message: ToolMessage) -> bool:
+    notice = get_notification_metadata(message)
+    return bool(
+        notice
+        and notice["source"] == "hitl_interrupt_decision"
+        and notice.get("data", {}).get("decision") == "reject"
+    )
+
+
+def _reply_language(customer_text: str, final_text: str) -> str:
+    if re.search(r"[؀-ۿ]", customer_text or final_text):
+        return "urdu"
+    if re.search(r"(?:mera|meri|mujhe|paise|paisa|wapas|chahiye|kharab|nahi|nahin|karo|hai)",
+                 customer_text + " " + final_text, re.IGNORECASE):
+        return "roman_urdu"
+    return "english"
 
 
 class QuickBasketPII(PIIMiddleware):
