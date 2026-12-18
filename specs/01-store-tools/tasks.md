@@ -1,0 +1,20 @@
+# Tasks: Store tools and privacy
+
+- Plan: specs/01-store-tools/plan.md
+
+> Each task is 30 minutes or less. Complete and commit the test tasks before writing feature code. Tick a task only when its check passes.
+
+- [ ] 1. **Add order and privacy tests** (R1–R5, 25 min). Files: `tests/test_store.py`. Done when: R1-a through R5-c are represented, including note masking, all documented formats and unaffected text.
+- [ ] 2. **Add catalog and initial refund tests** (R6–R10, 25 min). Files: `tests/test_store.py`. Done when: R6-a through R10-a are represented, including the five-result boundary and matrix cases.
+- [ ] 3. **Add date, amount and refund record tests** (R11–R14, 25 min). Files: `tests/test_store.py`. Done when: R11-a through R14-b are represented, including direct issue refusals and next-ID checks.
+- [ ] 4. **Add ticket and store isolation tests, run the red suite** (R15–R18, 25 min). Files: `tests/test_store.py`. Done when: All criteria are mapped, the new tests fail because Feature 1 is missing, and the red tests are committed.
+- [ ] 5. **Build free-text redaction** (R4–R5, 25 min). Files: `copilot/safety.py`. Done when: Direct masking cases in R5 pass, including unchanged IDs and prices.
+- [ ] 6. **Build normalization and order lookup** (R1–R5, R18, 30 min). Files: `copilot/store.py`. Done when: Orders are read from fixtures, complete lookups are returned, and R1–R4 order cases pass.
+- [ ] 7. **Build product search** (R6, 15 min). Files: `copilot/store.py`. Done when: Name and SKU searches return the contract fields, respect the cap, and pass R6.
+- [ ] 8. **Build read-only refund eligibility** (R7–R13, 30 min). Files: `copilot/store.py`. Done when: Eligibility, reasons, dates and amount checks pass. Checking alone adds no record.
+- [ ] 9. **Build refund issue and listing** (R12–R14, R18, 25 min). Files: `copilot/store.py`. Done when: Issue reuses the validation, duplicate and refused requests leave records intact, and successful IDs are sequential.
+- [ ] 10. **Build ticket creation and listing** (R15–R18, 25 min). Files: `copilot/store.py`. Done when: Ticket checks, ID sequence and independent-store tests pass.
+- [ ] 11. **Run six manual checks** (R1–R5, R7–R12, 15 min). Files: Terminal and answer sheet. Done when: `qb1001` shows delivered, Rs 3,020 and masked phone. `QB-1018` has a redacted note. Kettle day 7 is eligible for Rs 6,500. Washing powder day 8 and tomatoes day 2 are refused. The sample phone text is redacted. Record actual outputs.
+- [ ] 12. **Verify and prepare for review** (R1–R18, 25 min). Files: Spec, plan, tasks, tests and PR. Done when: All tests are green, docs agree with the code, spec is marked Done for the feature PR, and the PR records test and manual evidence.
+
+Run the relevant tests after each implementation task, then commit its tick and code together. After merging, pull `main` and run the full suite again.
