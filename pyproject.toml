@@ -1,0 +1,18 @@
+[project]
+name = "quickbasket-copilot"
+version = "0.1.0"
+description = "Terminal support assistant for QuickBasket staff"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "langchain>=1.7,<2",
+    "langgraph",
+    "langchain-google-genai",
+    "python-dotenv",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

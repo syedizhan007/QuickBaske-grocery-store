@@ -5,7 +5,7 @@ QuickBasket Support Copilot is a terminal assistant for grocery support staff in
 It uses LangChain to look up orders and products and helps staff handle refunds and tickets.
 
 ## 2. Tech and folders
-- Use Python 3.13, uv, LangChain 1.x, LangGraph and pytest.
+- Use Python 3.12, uv, LangChain 1.x, LangGraph and pytest.
 - Read TECH-REQUIREMENTS.md for the contract and CLIENT-BRIEF.md for business rules.
 - Put app code in copilot/ and unit tests and the fake model in tests/.
 - Keep eval cases, the eval runner and scores in evals/. Keep the supplied fixtures in data/.
