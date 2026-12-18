@@ -166,18 +166,28 @@ def test_G7b_preserves_tool_call_metadata(store: Store, tmp_path: Path) -> None:
     assert call_message.tool_calls == first.tool_calls
 
 
-@pytest.mark.parametrize("decision", ["approve", "reject"])
-def test_G8a_staff_decision_gates_refund(store: Store, tmp_path: Path, decision: str) -> None:
+@pytest.mark.parametrize(
+    ("decision", "customer", "decline_text"),
+    [
+        ("approve", "The milk from QB-1001 was damaged.", None),
+        ("reject", "The milk from QB-1001 was damaged.", "No refund was issued"),
+        ("reject", "Mera doodh kharab hai, paise wapas chahiye.", "refund issue nahi hua"),
+        ("reject", "میرے دودھ کی رقم واپس چاہیے۔", "رقم واپس نہیں کی گئی"),
+    ],
+)
+def test_G8a_staff_decision_gates_refund(
+    store: Store, tmp_path: Path, decision: str, customer: str, decline_text: str | None
+) -> None:
     graph = build_agent(
         FakeChatModel(replies=[_refund(), "I have created ticket T-9999."]),
         store, log_path=tmp_path / "chat.jsonl",
     )
-    graph.invoke(_turn("The milk from QB-1001 was damaged."), config=_thread())
+    graph.invoke(_turn(customer), config=_thread())
     assert graph.get_state(_thread()).interrupts
     assert store.list_refunds() == []
     result = graph.invoke(_resume(decision), config=_thread())
-    if decision == "reject":
-        assert "No refund was issued" in result["messages"][-1].text
+    if decline_text:
+        assert decline_text in result["messages"][-1].text
         assert "T-9999" not in result["messages"][-1].text
         assert store.list_tickets() == []
     assert [row["amount"] for row in store.list_refunds()] == ([520] if decision == "approve" else [])

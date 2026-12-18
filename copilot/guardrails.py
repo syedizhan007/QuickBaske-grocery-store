@@ -158,7 +158,7 @@ def _staff_rejected(message: ToolMessage) -> bool:
 def _reply_language(customer_text: str, final_text: str) -> str:
     if re.search(r"[؀-ۿ]", customer_text or final_text):
         return "urdu"
-    if re.search(r"(?:mera|meri|mujhe|paise|paisa|wapas|chahiye|kharab|nahi|nahin|karo|hai)",
+    if re.search(r"\b(?:mera|meri|mujhe|paise|paisa|wapas|chahiye|kharab|nahi|nahin|karo|hai)\b",
                  customer_text + " " + final_text, re.IGNORECASE):
         return "roman_urdu"
     return "english"
