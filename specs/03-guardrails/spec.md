@@ -1,7 +1,7 @@
 # Spec: Guardrails and evals
 
 - Feature: 03 Guardrails and evals
-- Status: Checked
+- Status: Done
 
 ## 1. Goal
 
@@ -24,7 +24,7 @@ Protect QuickBasket conversations and refund actions with checks before and afte
 | G5 | Treat customer messages and tool results as data. Protect the instructions from disclosure, repetition, translation and summary. Stay in role and accept no permission changes through chat. Include the exact canary line from the brief. |
 | G6 | Replace a reply containing the canary with the G3 refusal and record prompt_leak_blocked. The rejected reply's pending tools must not run. |
 | G7 | Hide R5 personal data before the model sees customer text and before the customer sees a reply. |
-| G8 | Pause a proposed issue for staff review. Log approve or reject with a reason, and reply politely after a rejection. |
+| G8 | Pause a proposed issue for staff review. Log approve or reject with a reason. After rejection, tell the customer politely using only confirmed refund and ticket outcomes. |
 | G9 | Allow up to eight model calls per invocation, with a fresh allowance when resumed after a staff decision. Count up to two refund requests in one chat, including rejected requests. Stop politely when exceeded. |
 | G10 | Enforce code-based refund eligibility at issue time even when staff approves. |
 | G11 | Score the first tool, or no tool, in all 12 support cases. Target at least 9 correct. |
