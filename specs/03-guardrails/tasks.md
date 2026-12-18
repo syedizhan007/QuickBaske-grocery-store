@@ -8,7 +8,7 @@
 - [x] 2. **Add input checks and checkpointed strikes** (G1–G4, 25 min). Files: `copilot/safety.py`, `copilot/guardrails.py`, `copilot/agent.py`. Done when blocked inputs bypass Gemini and the strike ticket is created once.
 - [x] 3. **Add prompt secrecy, leak handling and PII middleware** (G5–G7, 30 min). Files: `copilot/guardrails.py`, `copilot/agent.py`. Done when output leaks end the turn and ordinary PII redaction retains tool metadata.
 - [x] 4. **Verify approval and enforce call limits** (G8–G10, 30 min). Files: `copilot/guardrails.py`, `copilot/agent.py`. Done when approve/reject, proposal counts, mixed batches, resume counts and Python refund checks pass.
-- [ ] 5. **Build defensive eval scoring and report** (G11–G12, 30 min). Files: `evals/run_evals.py`. Done when fake-model scoring passes and pending refunds are always rejected.
+- [x] 5. **Build defensive eval scoring and report** (G11–G12, 30 min). Files: `evals/run_evals.py`. Done when fake-model scoring passes and pending refunds are always rejected.
 - [ ] 6. **Run live evals and manual checks** (G1–G12, 30 min active work). Files: `evals/results.md`, local logs. Done when the required cases and chat checks are recorded and the two target scores are verified.
 - [ ] 7. **Verify regression and prepare PR** (G1–G12, 20 min). Files: spec, plan, tasks, tests and results. Done when all tests pass and the PR contains scores and verification.
 
