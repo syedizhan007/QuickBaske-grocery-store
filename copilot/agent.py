@@ -27,6 +27,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 
 from copilot.config import store_today
+from copilot.guardrails import Guardrails
 from copilot.logs import log_event
 from copilot.store import Store
 
@@ -187,6 +188,7 @@ def build_agent(
             HumanInTheLoopMiddleware({
                 "issue_refund": {"allowed_decisions": ["approve", "reject"]},
             }),
+            Guardrails(store, log_path),
         ],
         checkpointer=checkpointer if checkpointer is not None else InMemorySaver(),
     )

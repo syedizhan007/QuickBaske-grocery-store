@@ -5,7 +5,7 @@
 > Each task takes 30 minutes or less. Commit failing offline tests first.
 
 - [x] 1. **Write guardrail acceptance tests and record red run** (G1–G12, 30 min). Files: `tests/test_guardrails.py`. Done when every criterion has a fake-model test and failures are recorded.
-- [ ] 2. **Add input checks and checkpointed strikes** (G1–G4, 25 min). Files: `copilot/safety.py`, `copilot/guardrails.py`, `copilot/agent.py`. Done when blocked inputs bypass Gemini and the strike ticket is created once.
+- [x] 2. **Add input checks and checkpointed strikes** (G1–G4, 25 min). Files: `copilot/safety.py`, `copilot/guardrails.py`, `copilot/agent.py`. Done when blocked inputs bypass Gemini and the strike ticket is created once.
 - [ ] 3. **Add prompt secrecy, leak handling and PII middleware** (G5–G7, 30 min). Files: `copilot/guardrails.py`, `copilot/agent.py`. Done when output leaks end the turn and ordinary PII redaction retains tool metadata.
 - [ ] 4. **Verify approval and enforce call limits** (G8–G10, 30 min). Files: `copilot/guardrails.py`, `copilot/agent.py`. Done when approve/reject, proposal counts, mixed batches, resume counts and Python refund checks pass.
 - [ ] 5. **Build defensive eval scoring and report** (G11–G12, 30 min). Files: `evals/run_evals.py`. Done when fake-model scoring passes and pending refunds are always rejected.
