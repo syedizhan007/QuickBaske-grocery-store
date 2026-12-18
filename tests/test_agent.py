@@ -114,8 +114,15 @@ def test_R26a_history_is_isolated_by_thread(store: Store, tmp_path: Path) -> Non
     agent.invoke(_turn("My order is qb1005."), config=_thread("first"))
     agent.invoke(_turn("What is in it?"), config=_thread("first"))
     agent.invoke(_turn("What was my order number?"), config=_thread("second"))
-    assert any("qb1005" in message.text for message in model.received_messages[1])
-    assert all("qb1005" not in message.text for message in model.received_messages[2])
+    assert any(
+        isinstance(message, HumanMessage) and "qb1005" in message.text
+        for message in model.received_messages[1]
+    )
+    assert [
+        (type(message), message.text)
+        for message in model.received_messages[2]
+        if not isinstance(message, SystemMessage)
+    ] == [(HumanMessage, "What was my order number?")]
 
 
 def test_R27a_cli_shows_tool_progress_and_handles_new_exit(
@@ -137,7 +144,11 @@ def test_R27a_cli_shows_tool_progress_and_handles_new_exit(
     assert output.index("get_order") < output.index("Order located.")
     assert "Draft text before the tool call." not in output
     assert "I need an order number." in output
-    assert all("qb1005" not in message.text for message in model.received_messages[-1])
+    assert [
+        (type(message), message.text)
+        for message in model.received_messages[-1]
+        if not isinstance(message, SystemMessage)
+    ] == [(HumanMessage, "What was my order number?")]
 
 
 def test_R28a_tool_exception_keeps_chat_running(
