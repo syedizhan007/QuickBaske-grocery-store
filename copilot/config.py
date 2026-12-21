@@ -21,13 +21,16 @@ def get_embeddings():
     )
 
 
-def get_vector_client():
+def get_vector_client(*, force_disable_check_same_thread=False):
     """Connect to configured cloud Qdrant, or the local Qdrant folder."""
     load_dotenv()
     url = os.getenv("QDRANT_URL", "").strip()
     if url:
         return QdrantClient(url=url, api_key=os.getenv("QDRANT_API_KEY", ""))
-    return QdrantClient(path=os.getenv("QDRANT_PATH", "qdrant_data"))
+    kwargs = {"path": os.getenv("QDRANT_PATH", "qdrant_data")}
+    if force_disable_check_same_thread:
+        kwargs["force_disable_check_same_thread"] = True
+    return QdrantClient(**kwargs)
 
 
 def get_model() -> BaseChatModel:

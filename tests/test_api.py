@@ -58,3 +58,35 @@ def test_A12_logs_exclude_token(tmp_path):
     rows=[json.loads(x) for x in (tmp_path/'events.jsonl').read_text().splitlines()]
     assert rows and all(row.get('customer_id') == 'C-105' for row in rows)
     assert token not in repr(rows) and '9011' not in repr(rows)
+
+
+def test_A12_session_token_in_message_is_redacted(tmp_path):
+    c=client(tmp_path); token=login(c).json()['token']
+    c.post('/api/chat',headers={'Authorization':'Bearer '+token},json={'chat_id':'c','message':'Hello '+token})
+    assert token not in (tmp_path/'events.jsonl').read_text()
+
+
+def test_A2_forged_token_is_rejected(tmp_path):
+    c=client(tmp_path)
+    r=c.post('/api/chat',headers={'Authorization':'Bearer wrong'},json={'chat_id':'x','message':'Hi'})
+    assert r.status_code == 401
+
+
+def test_A5_real_local_qdrant_search_from_api_thread(tmp_path, monkeypatch):
+    from copilot import api
+    from copilot.knowledge import build_index
+    from qdrant_client import QdrantClient
+    from tests.fakes import fake_embeddings
+    from langchain_core.messages import AIMessage
+    path=tmp_path/'vectors'
+    monkeypatch.setenv('QDRANT_URL','')
+    monkeypatch.setenv('QDRANT_PATH',str(path))
+    monkeypatch.setenv('MIN_SCORE','0.6')
+    local=QdrantClient(path=str(path)); embeddings=fake_embeddings(); build_index(local,embeddings); local.close()
+    monkeypatch.setattr(api,'get_embeddings',lambda:embeddings)
+    text='The delivery fee is Rs 150 per order. Delivery is free when the items in your order cost Rs 5,000 or more.'
+    model=FakeChatModel(replies=[AIMessage(content='',tool_calls=[{'name':'search_help','args':{'query':text},'id':'one'}]),'Delivery is Rs 150.'])
+    with TestClient(api.create_app(model=model,store=Store(),desk=SimpleNamespace(for_customer=lambda _:[]),customers=load_customers(),log_path=tmp_path/'thread-events.jsonl')) as c:
+        token=login(c).json()['token']
+        result=c.post('/api/chat',headers={'Authorization':'Bearer '+token},json={'chat_id':'thread','message':'Delivery fee?'}).json()
+        assert result['sources'] and 'Delivery fee' in result['sources'][0]
