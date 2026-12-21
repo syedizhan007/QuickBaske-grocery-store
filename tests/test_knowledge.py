@@ -63,3 +63,9 @@ def test_K8_failure():
 
 def test_K1_empty_folder(tmp_path: Path):
     assert load_help_pages(tmp_path) == []
+
+
+def test_K2_long_sections_overlap():
+    text = ''.join(chr(65 + (i % 26)) for i in range(801))
+    parts = split_pages([Document(page_content='# Title\n## Section\n' + text, metadata={'file': 'test.md', 'title': 'Title'})])
+    assert len(parts) == 2 and parts[0].page_content[-100:] == parts[1].page_content[:100]
