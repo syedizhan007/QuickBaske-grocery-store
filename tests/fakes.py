@@ -8,6 +8,18 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
+from langchain_core.embeddings import DeterministicFakeEmbedding
+from qdrant_client import QdrantClient
+
+
+def fake_embeddings():
+    """Return deterministic offline embeddings for tests."""
+    return DeterministicFakeEmbedding(size=64)
+
+
+def memory_qdrant():
+    """Return an isolated in-memory vector database."""
+    return QdrantClient(":memory:")
 
 
 class FakeChatModel(BaseChatModel):
