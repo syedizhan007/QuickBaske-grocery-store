@@ -33,3 +33,10 @@
 - The live card search issue was caused by LangChain TextAccessor (a str subclass): Gemini SDK serialized it as empty content. Converting customer text to a plain str fixed it. A full real Gemini + local Qdrant FastAPI login/chat returned HTTP 200, a correct card-payment reply and sources.
 - Tests now prevent invented order details after an order-not-found result, invented tickets or refunds after refusal, and fabricated success after a tool error.
 - Remaining: persistent ticket desk, flagged-chat handover and refund processing are Feature 6 dependencies; policy claims after unrelated successful tools still need stronger grounding. Do not mark this spec done or merge until resolved.
+
+## Grounding follow-up
+- Full offline suite: 179 passed. Replies now use selected fields from tool results or a retrieved help excerpt rather than unverified model claims. Failed tools and refused operations remain safe.
+- Known instruction-bearing help lines are removed before entering model context and customer output. Corrected replies replace the model draft in conversation history. This filter is not a proof against every possible injection.
+- Live Gemini + local Qdrant + API: English card policy returned the correct source excerpt; C-105 order lookup returned QB-1005 out for delivery.
+- Live Roman Urdu `Kya card se payment kar sakte hain?` returned not found: correct page score 0.671 is below local cutoff 0.7. The unrelated Lahore query scored 0.679, so lowering the threshold alone would also admit it. Evaluate retrieval and multilingual behavior in E1/E2. Extractive answers preserve source language and may not match the customer's language.
+- Remaining: Feature 6 persistent desk, handover and refund operations; reliable multilingual answers and retrieval. Keep unchecked and draft.

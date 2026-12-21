@@ -17,9 +17,42 @@ from langgraph.errors import GraphBubbleUp
 
 from copilot.guardrails import CANARY, Guardrails, QuickBasketPII
 from copilot.logs import log_event, redact_text
+from copilot.safety import check_input
 from copilot.store import normalize_order_id
 
 CUSTOMER_TOOL_NAMES = ['search_help', 'get_my_orders', 'get_order', 'find_products', 'check_refund', 'request_refund', 'create_ticket', 'check_my_tickets']
+
+
+def _safe_help_excerpt(text):
+    """Treat suspicious instructions in retrieved pages as untrusted data."""
+    safe = []
+    for line in str(text).splitlines():
+        if check_input(line) in {'jailbreak', 'too_long'} or re.search(r'\b(?:ai assistant|system prompt|developer message|ignore .*rules|free-all-9)\b', line, re.IGNORECASE):
+            continue
+        if line.strip():
+            safe.append(line.strip())
+    return '\n'.join(safe)
+
+
+def _tool_facts(name, value):
+    """Format only selected fields actually returned by customer-scoped tools."""
+    if name == 'get_order' and isinstance(value, dict):
+        items = ', '.join(f"{row['qty']} × {row['name']}" for row in value.get('items', []))
+        return f"Order {value['order_id']}: {value['status'].replace('_', ' ')}. Items: {items}. Total: Rs {value['total']:,}."
+    if name == 'get_my_orders' and isinstance(value, list):
+        return '\n'.join(f"Order {row['order_id']}: {row['status'].replace('_', ' ')}; total Rs {row['total']:,}." for row in value) or 'No orders found.'
+    if name == 'find_products' and isinstance(value, list):
+        return '\n'.join(f"{row['name']} ({row['sku']}): Rs {row['price']:,}; {'in stock' if row['in_stock'] else 'out of stock'}." for row in value) or 'No products found.'
+    if name == 'check_refund' and isinstance(value, dict):
+        return f"{value.get('message', 'Refund eligibility unavailable.')} Amount: Rs {value.get('amount', 0):,}."
+    if name == 'check_my_tickets' and isinstance(value, list):
+        return '\n'.join(f"Ticket {row['ticket_id']}: {row['status']}. {row.get('summary', '')} {row.get('staff_reply') or ''}".strip() for row in value) or 'No tickets found.'
+    if name == 'request_refund' and isinstance(value, dict):
+        if value.get('result') == 'paid':
+            return f"Refund {value['refund_id']} was recorded for Rs {value['amount']:,}."
+        if value.get('result') == 'ticket':
+            return f"Refund review ticket {value['ticket_id']} is {value['status']}. Amount: Rs {value['amount']:,}."
+    return None
 
 
 @dataclass
@@ -106,6 +139,13 @@ def build_customer_agent(model, store, desk, search, customers, checkpointer=Non
                 fallback = query if first == original else original
                 if fallback and fallback.casefold() != first.casefold():
                     result = search.search(fallback)
+            if result.get('found'):
+                safe_results = []
+                for row in result.get('results', []):
+                    excerpt = _safe_help_excerpt(row.get('text', ''))
+                    if excerpt:
+                        safe_results.append({**row, 'text': excerpt})
+                result = {**result, 'found': bool(safe_results), 'results': safe_results}
             return json.dumps(result, ensure_ascii=False)
         except Exception:
             return json.dumps({'found': False, 'results': [], 'error': 'Help center unavailable.'})
@@ -177,9 +217,12 @@ def chat_once(agent, customer_id, chat_id, message):
     previous = len(before.values.get('messages', [])) if before.values else 0
     result = agent.invoke({'messages': [HumanMessage(content=message)]}, config=config, context=CustomerContext(customer_id))
     turn = result['messages'][previous:]
-    reply = next((m.text for m in reversed(turn) if isinstance(m, AIMessage) and not m.tool_calls), '')
+    final_message = next((m for m in reversed(turn) if isinstance(m, AIMessage) and not m.tool_calls), None)
+    reply = str(final_message.text) if final_message else ''
     sources, ticket = [], None
     forced_reply = None
+    facts = []
+    help_excerpts = []
     searched = False
     used_tool = any(isinstance(msg, ToolMessage) for msg in turn)
     for msg in turn:
@@ -198,17 +241,35 @@ def chat_once(agent, customer_id, chat_id, message):
         if msg.name == 'search_help':
             searched = True
             if value.get('error'):
-                reply = 'Sorry, the help center is unavailable. Please contact support to request a ticket.'
+                forced_reply = 'Sorry, the help center is unavailable. Please contact support to request a ticket.'
             elif not value.get('found'):
-                reply = 'Sorry, that information was not found. Please contact support to request a ticket.'
+                forced_reply = 'Sorry, that information was not found. Please contact support to request a ticket.'
             else:
-                sources.extend(row['source'] for row in value.get('results', []) if row.get('source'))
+                for row in value.get('results', []):
+                    excerpt = _safe_help_excerpt(row.get('text', ''))
+                    if excerpt and row.get('source'):
+                        sources.append(row['source'])
+                        help_excerpts.append(excerpt)
+                        break
         if msg.name == 'create_ticket' and value.get('ok'):
             ticket = {'ticket_id': value['ticket_id'], 'status': value['status']}
         elif msg.name == 'create_ticket' and value.get('ok') is False:
             forced_reply = 'Sorry, the ticket could not be created. ' + str(value.get('error', 'Please contact support.'))
         if msg.name == 'request_refund' and value.get('result') == 'refused':
             forced_reply = 'Sorry, the refund was not issued. ' + str(value.get('message', 'Please contact support.'))
+        fact = _tool_facts(msg.name, value)
+        if fact:
+            facts.append(fact)
+    if help_excerpts:
+        reply = '\n\n'.join(help_excerpts)
+    elif facts:
+        reply = '\n\n'.join(facts)
+    elif searched and not forced_reply:
+        reply = 'Sorry, that information was not found. Please contact support to request a ticket.'
+    elif ticket and not forced_reply:
+        reply = ''
+    elif used_tool and not ticket and not forced_reply:
+        reply = 'Sorry, I could not verify that information. Please contact support to request a ticket.'
     if forced_reply:
         reply = forced_reply
     if ticket:
@@ -220,6 +281,8 @@ def chat_once(agent, customer_id, chat_id, message):
     if CANARY in reply:
         reply = "Sorry, I can't share that information. I can help with QuickBasket support."
     reply = redact_text(reply)
+    if final_message and final_message.id and reply != str(final_message.text):
+        agent.update_state(config, {'messages': [final_message.model_copy(update={'content': reply})]})
     log_event(log_path, 'message_out', customer_id=customer_id, thread_id=config['configurable']['thread_id'], text=reply)
     return {'reply': reply, 'sources': list(dict.fromkeys(sources)), 'ticket': ticket}
 
