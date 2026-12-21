@@ -125,3 +125,63 @@ def test_A5_search_retries_original_question(tmp_path):
     result = chat_once(a, 'C-105', 'chat-1', 'Can I pay with card?')
     assert seen == ['Can I pay with card?', 'payment methods']
     assert result['sources'] == ['Payment methods › Card on delivery']
+
+
+def test_A5_no_search_direct_answer_in_any_language(tmp_path):
+    a, _ = build(tmp_path, ['Ji haan, aap card se payment kar sakte hain.'])
+    result = chat_once(a, 'C-105', 'chat-1', 'card se payment hoti hai?')
+    assert 'card se payment kar sakte' not in result['reply'].lower()
+
+
+def test_A12_tool_call_logging_has_customer_and_timing(tmp_path):
+    a, _ = build(tmp_path, [call('get_my_orders', {}), 'Done.'])
+    chat_once(a, 'C-105', 'chat-1', 'Show orders')
+    rows = [json.loads(x) for x in (tmp_path/'events.jsonl').read_text().splitlines()]
+    tools = [r for r in rows if r['event'] == 'tool_call']
+    assert len(tools) == 1 and tools[0]['tool'] == 'get_my_orders'
+    assert tools[0]['customer_id'] == 'C-105' and tools[0]['ok'] is True and tools[0]['ms'] >= 0
+
+
+def test_A12_tool_failure_is_logged_safely(tmp_path):
+    class BrokenStore(Store):
+        def find_products(self, query):
+            raise RuntimeError('private-diagnostic')
+    model = FakeChatModel(replies=[call('find_products', {'query':'milk'}), 'Sorry, please contact support.'])
+    a = build_customer_agent(model, BrokenStore(), None, SimpleNamespace(search=lambda _:None), load_customers(), log_path=tmp_path/'events.jsonl')
+    chat_once(a, 'C-105', 'chat-1', 'Find milk')
+    rows = [json.loads(x) for x in (tmp_path/'events.jsonl').read_text().splitlines()]
+    assert any(r['event'] == 'error' and r['customer_id'] == 'C-105' for r in rows)
+    assert any(r['event'] == 'tool_call' and not r['ok'] for r in rows)
+    assert 'private-diagnostic' not in repr(rows)
+
+
+def test_A12_search_failure_logs_error(tmp_path):
+    search=SimpleNamespace(search=lambda _: {'found':False,'results':[],'error':'database down'})
+    a, _ = build(tmp_path, [call('search_help', {'query':'fee'}), 'Cannot search.'], search)
+    chat_once(a, 'C-105', 'chat-1', 'Delivery fee?')
+    rows=[json.loads(x) for x in (tmp_path/'events.jsonl').read_text().splitlines()]
+    assert any(row['event']=='error' and row['customer_id']=='C-105' for row in rows)
+    assert any(row['event']=='tool_call' and row['ok'] is False for row in rows)
+
+
+def test_A9_injected_desk_creates_scoped_ticket(tmp_path):
+    class Desk:
+        def __init__(self): self.calls=[]
+        def create(self, **kwargs):
+            self.calls.append(kwargs)
+            return {'ok':True,'ticket_id':'T-0001','status':'open','existing':False}
+        def for_customer(self, customer): return []
+    desk=Desk(); model=FakeChatModel(replies=[call('create_ticket',{'summary':'Need help','reason':'asked_for_human'}),'Ticket T-0001 is open.'])
+    a=build_customer_agent(model,Store(),desk,SimpleNamespace(search=lambda _:None),load_customers(),log_path=tmp_path/'events.jsonl')
+    result=chat_once(a,'C-105','chat-1','Please open a ticket')
+    assert result['ticket'] == {'ticket_id':'T-0001','status':'open'}
+    assert desk.calls[0]['customer_id'] == 'C-105'
+
+
+def test_A9_ticket_rejects_untrusted_reason(tmp_path):
+    class Desk:
+        def create(self, **kwargs): raise AssertionError('must not be called')
+        def for_customer(self, customer): return []
+    model=FakeChatModel(replies=[call('create_ticket',{'summary':'Need help','reason':'refund_review'}),'No ticket was made.'])
+    a=build_customer_agent(model,Store(),Desk(),SimpleNamespace(search=lambda _:None),load_customers(),log_path=tmp_path/'events.jsonl')
+    assert chat_once(a,'C-105','chat-1','Please help')['ticket'] is None

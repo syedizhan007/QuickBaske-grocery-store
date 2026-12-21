@@ -15,3 +15,15 @@
 - Real card policy search is not yet passing reliably. Gemini embeddings returned HTTP 500 INTERNAL during the API flow; the API returned a safe apology. A standalone search previously retrieved the correct page. Retest with the real provider.
 - Customer refund and ticket creation are explicitly unavailable until Feature 6; no refund is paid and no fabricated ticket is reported. Flagged chats are logged, but customer ticket creation on three strikes is pending Feature 6.
 - Direct-answer detection currently covers specific English policy phrases and is not a complete guarantee for all languages and phrasings. Finish stronger grounding before marking A5 complete.
+
+## Follow-up verification
+- Offline regression: 165 passed, including no-tool direct-answer fallback in Roman Urdu and customer-scoped tool timing and safe failure logs.
+- Customer-facing answers with no tool result now use a generic support prompt instead of unchecked model content. This does not prove all model responses using unrelated tools are grounded.
+- Real Gemini order lookup returned QB-1005 correctly. The API flow for card payment still returned a safe help-center-unavailable response; an earlier provider diagnostic reported Gemini embeddings 500 INTERNAL. A separate direct Gemini embedding check returned 768 dimensions. Further live investigation is required.
+- The Feature 6 ticket desk, persistent refunds and flagged-chat handover remain unimplemented; ticket/refund operations continue to fail safely.
+
+## Latest follow-up
+- Full offline regression: 168 passed. Tool calls now include customer ID, result and timing; errors use safe messages and Qdrant keys are redacted from logs.
+- A supplied ticket desk is called with session-derived customer ID; invalid reasons and other customers' orders are rejected. Real persistent desk remains a Feature 6 dependency.
+- Live card question with real embeddings and local Qdrant through the API still produced an unavailable response. A direct embedding query succeeded; an earlier API attempt observed a Gemini embeddings 500 INTERNAL. The live result is not a pass.
+- The no-tool fallback avoids ungrounded direct replies, but answers after unrelated tools may still be ungrounded. Full policy grounding remains open.

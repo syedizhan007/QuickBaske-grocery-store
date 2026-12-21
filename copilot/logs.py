@@ -18,9 +18,10 @@ _GOOGLE_KEY = re.compile(r"AIza[0-9A-Za-z_-]{35}")
 
 def redact_text(text: str) -> str:
     """Mask personal data and Google API keys in free text."""
-    key = os.getenv("GOOGLE_API_KEY", "").strip()
-    if key:
-        text = text.replace(key, "[REDACTED]")
+    for name in ("GOOGLE_API_KEY", "QDRANT_API_KEY"):
+        key = os.getenv(name, "").strip()
+        if key:
+            text = text.replace(key, "[REDACTED]")
     return mask_pii(_GOOGLE_KEY.sub("[REDACTED]", text))
 
 

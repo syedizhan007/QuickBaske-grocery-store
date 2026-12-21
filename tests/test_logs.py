@@ -107,3 +107,11 @@ def test_L8a_cli_prints_summary_and_selected_recent_events(
     assert "message_out" in output and "demo" in output
     assert "first sample" not in output
     assert output.index("second sample") < output.index("third sample")
+
+
+def test_L6_qdrant_key_never_logged(tmp_path, monkeypatch):
+    from copilot.logs import log_event
+    monkeypatch.setenv('QDRANT_API_KEY','fake-qdrant-secret')
+    p=tmp_path/'redaction.jsonl'
+    log_event(p,'error','ERROR',detail='fake-qdrant-secret')
+    assert 'fake-qdrant-secret' not in p.read_text()
