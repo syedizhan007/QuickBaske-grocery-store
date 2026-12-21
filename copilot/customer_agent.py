@@ -97,7 +97,7 @@ def build_customer_agent(model, store, desk, search, customers, checkpointer=Non
         """Search the help center for policy answers and sources."""
         try:
             messages = runtime.state.get('messages', [])
-            original = next((m.text for m in reversed(messages) if isinstance(m, HumanMessage)), '')
+            original = next((str(m.text) for m in reversed(messages) if isinstance(m, HumanMessage)), '')
             # Full customer questions usually retrieve better than a model's broad topic.
             # Keep the rewritten query for short follow-ups that need context.
             first = original if len(original.split()) >= 4 and not re.search(r'\b(it|that|those|this|uska|uski|yeh|woh)\b', original, re.IGNORECASE) else query
@@ -179,10 +179,17 @@ def chat_once(agent, customer_id, chat_id, message):
     turn = result['messages'][previous:]
     reply = next((m.text for m in reversed(turn) if isinstance(m, AIMessage) and not m.tool_calls), '')
     sources, ticket = [], None
+    forced_reply = None
     searched = False
     used_tool = any(isinstance(msg, ToolMessage) for msg in turn)
     for msg in turn:
         if not isinstance(msg, ToolMessage):
+            continue
+        if msg.status == 'error':
+            forced_reply = 'Sorry, the request could not be completed. Please contact support to request a ticket.'
+            continue
+        if msg.name == 'get_order' and msg.text.startswith('No order found with ID '):
+            forced_reply = str(msg.text)
             continue
         try:
             value = json.loads(msg.text)
@@ -198,6 +205,12 @@ def chat_once(agent, customer_id, chat_id, message):
                 sources.extend(row['source'] for row in value.get('results', []) if row.get('source'))
         if msg.name == 'create_ticket' and value.get('ok'):
             ticket = {'ticket_id': value['ticket_id'], 'status': value['status']}
+        elif msg.name == 'create_ticket' and value.get('ok') is False:
+            forced_reply = 'Sorry, the ticket could not be created. ' + str(value.get('error', 'Please contact support.'))
+        if msg.name == 'request_refund' and value.get('result') == 'refused':
+            forced_reply = 'Sorry, the refund was not issued. ' + str(value.get('message', 'Please contact support.'))
+    if forced_reply:
+        reply = forced_reply
     if ticket:
         reply += f"\n\nTicket {ticket['ticket_id']} is {ticket['status']}. Our team replies within 24 hours."
     if not used_tool and reply and reply != "Sorry, I can't help with that. I can help with your QuickBasket orders, products, delivery and refunds.":

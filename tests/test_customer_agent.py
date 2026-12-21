@@ -185,3 +185,44 @@ def test_A9_ticket_rejects_untrusted_reason(tmp_path):
     model=FakeChatModel(replies=[call('create_ticket',{'summary':'Need help','reason':'refund_review'}),'No ticket was made.'])
     a=build_customer_agent(model,Store(),Desk(),SimpleNamespace(search=lambda _:None),load_customers(),log_path=tmp_path/'events.jsonl')
     assert chat_once(a,'C-105','chat-1','Please help')['ticket'] is None
+
+
+def test_A5_original_query_is_plain_string(tmp_path):
+    seen=[]
+    def search(query):
+        seen.append(query)
+        assert type(query) is str
+        return {'found':True,'results':[{'text':'Cards accepted','source':'Payment methods › Card on delivery','file':'06-payment-methods.md','score':0.8}],'error':None}
+    a,_=build(tmp_path,[call('search_help',{'query':'payment methods'}),'Cards accepted.'],SimpleNamespace(search=search))
+    result=chat_once(a,'C-105','chat-1','Can I pay with card?')
+    assert seen == ['Can I pay with card?'] and result['sources']
+
+
+def test_A7_order_not_found_cannot_be_invented(tmp_path):
+    a, _ = build(tmp_path, [call('get_order', {'order_id':'QB-1003'}), 'QB-1003 contains a kettle for Sana.'])
+    result = chat_once(a, 'C-105', 'chat-1', 'What is in QB-1003?')
+    assert 'Sana' not in result['reply'] and 'kettle' not in result['reply'].lower()
+    assert 'no order found' in result['reply'].lower()
+
+
+def test_A11_tool_error_cannot_claim_success(tmp_path):
+    class BrokenStore(Store):
+        def find_products(self, query): raise RuntimeError('unavailable')
+    model=FakeChatModel(replies=[call('find_products',{'query':'milk'}),'Milk costs Rs 1.'])
+    agent=build_customer_agent(model,BrokenStore(),None,SimpleNamespace(search=lambda _:None),load_customers(),log_path=tmp_path/'events.jsonl')
+    result=chat_once(agent,'C-105','c','Find milk')
+    assert 'sorry' in result['reply'].lower() and 'ticket' in result['reply'].lower()
+    assert 'rs 1' not in result['reply'].lower()
+
+
+def test_A9_ticket_refusal_cannot_be_invented(tmp_path):
+    a,_=build(tmp_path,[call('create_ticket',{'summary':'Need help','reason':'asked_for_human'}),'I created ticket T-9999.'])
+    result=chat_once(a,'C-105','c','Open a ticket')
+    assert result['ticket'] is None and 'T-9999' not in result['reply']
+    assert 'unavailable' in result['reply'].lower()
+
+
+def test_A7_refund_refusal_cannot_be_invented(tmp_path):
+    a,_=build(tmp_path,[call('request_refund',{'order_id':'QB-1005','sku':'F-101','reason':'damaged'}),'I paid refund RF-9999.'])
+    result=chat_once(a,'C-105','c','Refund my item')
+    assert 'RF-9999' not in result['reply'] and 'unavailable' in result['reply'].lower()

@@ -27,3 +27,9 @@
 - A supplied ticket desk is called with session-derived customer ID; invalid reasons and other customers' orders are rejected. Real persistent desk remains a Feature 6 dependency.
 - Live card question with real embeddings and local Qdrant through the API still produced an unavailable response. A direct embedding query succeeded; an earlier API attempt observed a Gemini embeddings 500 INTERNAL. The live result is not a pass.
 - The no-tool fallback avoids ungrounded direct replies, but answers after unrelated tools may still be ungrounded. Full policy grounding remains open.
+
+## Current verification
+- Full offline suite: 173 passed.
+- The live card search issue was caused by LangChain TextAccessor (a str subclass): Gemini SDK serialized it as empty content. Converting customer text to a plain str fixed it. A full real Gemini + local Qdrant FastAPI login/chat returned HTTP 200, a correct card-payment reply and sources.
+- Tests now prevent invented order details after an order-not-found result, invented tickets or refunds after refusal, and fabricated success after a tool error.
+- Remaining: persistent ticket desk, flagged-chat handover and refund processing are Feature 6 dependencies; policy claims after unrelated successful tools still need stronger grounding. Do not mark this spec done or merge until resolved.
