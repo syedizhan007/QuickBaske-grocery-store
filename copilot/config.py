@@ -1,11 +1,33 @@
 """Load settings and construct the QuickBasket chat model."""
 
 import os
+import sys
 
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from qdrant_client import QdrantClient
+
+
+def get_embeddings():
+    """Construct the configured Gemini embeddings without exposing credentials."""
+    load_dotenv()
+    return GoogleGenerativeAIEmbeddings(
+        model=os.getenv("EMBEDDING_MODEL", "gemini-embedding-001"),
+        output_dimensionality=int(os.getenv("EMBEDDING_DIM", "768")),
+        google_api_key=os.getenv("GOOGLE_API_KEY", ""),
+    )
+
+
+def get_vector_client():
+    """Connect to configured cloud Qdrant, or the local Qdrant folder."""
+    load_dotenv()
+    url = os.getenv("QDRANT_URL", "").strip()
+    if url:
+        return QdrantClient(url=url, api_key=os.getenv("QDRANT_API_KEY", ""))
+    return QdrantClient(path=os.getenv("QDRANT_PATH", "qdrant_data"))
 
 
 def get_model() -> BaseChatModel:
@@ -50,4 +72,13 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "rag":
+        print(len(get_embeddings().embed_query("QuickBasket help")))
+        client = get_vector_client()
+        try:
+            client.get_collections()
+            print("Qdrant OK")
+        finally:
+            client.close()
+    else:
+        main()
