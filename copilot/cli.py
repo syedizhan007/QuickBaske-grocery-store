@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from collections import deque
 from pathlib import Path
 from uuid import uuid4
@@ -12,7 +13,8 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
 from copilot.agent import TOOL_NAMES, build_agent
-from copilot.config import get_model
+from copilot.config import get_embeddings, get_model, get_vector_client
+from copilot.knowledge import build_index
 from copilot.logs import log_event, read_log_events, redact_text, summarize_logs
 from copilot.store import Store
 
@@ -113,12 +115,20 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="QuickBasket Support Copilot")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("chat", help="Start a staff chat")
+    commands.add_parser("rebuild-index", help="Rebuild the help center index")
     logs = commands.add_parser("logs", help="Show activity counts or recent events")
     logs.add_argument("--last", type=int, metavar="N", help="Show the last N events")
     options = parser.parse_args(argv)
 
     if options.command == "chat":
         _chat()
+    elif options.command == "rebuild-index":
+        client = get_vector_client()
+        try:
+            counts = build_index(client, get_embeddings(), collection=os.getenv("QDRANT_COLLECTION", "quickbasket_help"))
+            print(f"Pages: {counts['pages']}; chunks: {counts['chunks']}")
+        finally:
+            client.close()
     else:
         if options.last is not None and options.last < 1:
             logs.error("--last must be a positive integer")
