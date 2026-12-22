@@ -16,7 +16,7 @@ const assert = require('node:assert/strict');
   await page.getByLabel('Customer ID').fill('C-101');
   await page.getByLabel('Last 4 phone digits').fill('0000');
   await page.getByRole('button', { name:'Sign in' }).click();
-  await page.getByRole('alert').waitFor();
+  await page.getByText('Wrong customer ID or digits.').waitFor();
   await page.getByLabel('Last 4 phone digits').fill('4567');
   await page.getByRole('button', { name:'Sign in' }).click();
   await page.getByLabel('Customer message').fill('Delivery fee?');

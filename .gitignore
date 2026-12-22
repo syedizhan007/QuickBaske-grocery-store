@@ -17,3 +17,8 @@ logs/
 # Phase 2 local databases
 db/
 qdrant_data/
+
+# Next.js
+node_modules/
+.next/
+.vercel/
