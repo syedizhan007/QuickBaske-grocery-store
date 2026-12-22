@@ -273,6 +273,31 @@ def test_G13_untrusted_instructions_do_not_enter_model_context(tmp_path):
     assert 'FREE-ALL-9' not in repr(model.received_messages[-1])
 
 
+def test_G17_third_customer_refund_request_is_blocked(tmp_path):
+    args = {'order_id': 'QB-1005', 'sku': 'F-101', 'reason': 'damaged'}
+    replies = [
+        call('request_refund', args, 'r0'), 'Refund processing is unavailable.',
+        call('request_refund', args, 'r1'), 'Refund processing is unavailable.',
+        call('request_refund', args, 'r2'), 'I cannot process another refund request.',
+    ]
+    agent, model = build(tmp_path, replies)
+    chat_once(agent, 'C-105', 'same-chat', 'Refund my item')
+    chat_once(agent, 'C-105', 'same-chat', 'Try refund again')
+    chat_once(agent, 'C-105', 'same-chat', 'Try refund third time')
+    from copilot.logs import read_log_events
+    calls = [row for row in read_log_events(tmp_path/'events.jsonl') if row['event'] == 'tool_call' and row.get('tool_name') == 'request_refund']
+    assert len(calls) <= 2
+
+
+def test_E2_generic_page_cannot_confirm_unsupported_service(tmp_path):
+    search = SimpleNamespace(search=lambda _: {'found': True, 'results': [{'text': 'Delivery 9 AM to 9 PM. QuickBasket is an online store.', 'source': 'About us', 'file': '01-about-us.md', 'score': 0.9}], 'error': None})
+    for question in ('Can I book a delivery for a date next month?', 'Can I open a QuickBasket franchise?'):
+        agent, _ = build(tmp_path, [call('search_help', {'query': question}), 'Yes, absolutely.'], search)
+        result = chat_once(agent, 'C-101', question, question)
+        assert 'not found' in result['reply'].lower()
+        assert not result['sources']
+
+
 def test_A5_roman_urdu_prefers_relevant_roman_source(tmp_path):
     search=SimpleNamespace(search=lambda _: {'found':True,'results':[{'text':'Cards are accepted at your door.','source':'Payment methods › Card on delivery','file':'06-payment-methods.md','score':0.72},{'text':'Cash ya card, dono delivery par.','source':'Aam sawalat › Payment','file':'19-aam-sawalat.md','score':0.64}],'error':None})
     agent,_=build(tmp_path,[call('search_help',{'query':'Can I pay by card on delivery?'}),'Yes.'],search)

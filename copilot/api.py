@@ -3,8 +3,10 @@
 import os
 import secrets
 import re
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from threading import Lock
+from time import monotonic
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -60,6 +62,13 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
     app = FastAPI(title='QuickBasket Customer Assistant', lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=[frontend_origin or os.getenv('FRONTEND_ORIGIN', 'http://localhost:3000')], allow_methods=['GET', 'POST'], allow_headers=['Authorization', 'Content-Type'])
     app.state.sessions = {}
+    app.state.security_lock = Lock()
+    app.state.chat_windows = defaultdict(deque)
+    app.state.login_failures = defaultdict(deque)
+    app.state.login_locks = {}
+    app.state.max_messages = max_messages if max_messages is not None else int(os.getenv('MAX_MESSAGES_PER_10_MIN', '20'))
+    if app.state.max_messages < 1:
+        raise ValueError('MAX_MESSAGES_PER_10_MIN must be positive.')
     app.state.customers = customers if customers is not None else load_customers()
     db_path = os.getenv('DB_PATH', 'db/quickbasket.db')
     app.state.store = store if store is not None else Store(db_path=db_path)
@@ -86,25 +95,56 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
 
     @app.post('/api/login')
     def login(body: LoginRequest):
-        valid = check_login(app.state.customers, body.customer_id, body.last4)
+        now = monotonic()
+        with app.state.security_lock:
+            until = app.state.login_locks.get(body.customer_id, 0)
+            if until > now:
+                raise HTTPException(status_code=429, detail='Too many attempts. Please try again later.')
+            app.state.login_locks.pop(body.customer_id, None)
+            failures = app.state.login_failures[body.customer_id]
+            while failures and failures[0] <= now - 600:
+                failures.popleft()
+            valid = check_login(app.state.customers, body.customer_id, body.last4)
+            if valid:
+                failures.clear()
+            else:
+                failures.append(now)
+                if len(failures) >= 5:
+                    app.state.login_locks[body.customer_id] = now + 600
+                    failures.clear()
         log_event(log_path, 'login', 'INFO' if valid else 'WARNING', customer_id=body.customer_id, ok=valid)
         if not valid:
             raise HTTPException(status_code=401, detail='Wrong customer ID or digits.')
         token = secrets.token_urlsafe(32)
-        app.state.sessions[token] = body.customer_id
+        with app.state.security_lock:
+            app.state.sessions[token] = body.customer_id
         return {'token': token, 'customer_id': body.customer_id, 'name': app.state.customers[body.customer_id]['name']}
 
     @app.post('/api/logout')
     def logout(authorization: str = Header(), customer_id: str = Depends(authenticate)):
-        app.state.sessions.pop(authorization[7:], None)
+        with app.state.security_lock:
+            app.state.sessions.pop(authorization[7:], None)
         return {'ok': True}
 
     @app.post('/api/chat')
     def chat(body: ChatRequest, customer_id: str = Depends(authenticate)):
+        now = monotonic()
+        with app.state.security_lock:
+            if any(token in body.chat_id for token in app.state.sessions):
+                raise HTTPException(status_code=400, detail='Invalid chat ID.')
+            window = app.state.chat_windows[customer_id]
+            while window and window[0] <= now - 600:
+                window.popleft()
+            if len(window) >= app.state.max_messages:
+                log_event(log_path, 'rate_limited', 'WARNING', customer_id=customer_id)
+                raise HTTPException(status_code=429, detail='Too many messages. Please try again later.')
+            window.append(now)
         handover = None
         try:
             message = body.message
-            for token in app.state.sessions:
+            with app.state.security_lock:
+                active_tokens = list(app.state.sessions)
+            for token in active_tokens:
                 message = message.replace(token, '[SESSION]')
             reason = detect_handover(message)
             if reason and callable(getattr(app.state.desk, 'create', None)):

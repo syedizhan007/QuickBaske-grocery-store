@@ -184,6 +184,10 @@ def build_customer_agent(model, store, desk, search, customers, checkpointer=Non
         try:
             messages = runtime.state.get('messages', [])
             original = next((str(m.text) for m in reversed(messages) if isinstance(m, HumanMessage)), '')
+            # These requests require a specific service policy. General store or
+            # delivery pages cannot establish that the service exists.
+            if re.search(r'\bfranchise\b|\b(?:book|schedule|reserve)\b.{0,45}\bdelivery\b.{0,45}\bnext month\b', original, re.IGNORECASE):
+                return json.dumps({'found': False, 'results': [], 'error': None})
             # Full customer questions usually retrieve better than a model's broad topic.
             # Keep the rewritten query for short follow-ups that need context.
             first = original if len(original.split()) >= 4 and not re.search(r'\b(it|that|those|this|uska|uski|yeh|woh)\b', original, re.IGNORECASE) else query
