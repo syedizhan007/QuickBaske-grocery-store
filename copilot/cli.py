@@ -17,6 +17,7 @@ from copilot.config import get_embeddings, get_model, get_vector_client
 from copilot.knowledge import build_index
 from copilot.logs import log_event, read_log_events, redact_text, summarize_logs
 from copilot.store import Store
+from copilot.tickets import TicketDesk, approve_refund_ticket, reject_refund_ticket
 
 
 LOG_PATH = Path("logs/copilot.jsonl")
@@ -66,7 +67,10 @@ def _run_turn(agent: CompiledStateGraph, text: str, thread_id: str) -> None:
 
 
 def _chat() -> None:
-    agent = build_agent(get_model(), Store(), log_path=LOG_PATH)
+    model = get_model()
+    db_path = os.getenv('DB_PATH', '').strip()
+    store = Store(db_path=db_path) if db_path else Store()
+    agent = build_agent(model, store, log_path=LOG_PATH)
     thread_id = str(uuid4())
     print("QuickBasket support chat. Type new for a fresh chat or exit to stop.")
     try:
@@ -110,12 +114,48 @@ def _show_logs(last: int | None) -> None:
         print(f"{time} {level} {event}{thread_label} {fields}")
 
 
+def _staff(options) -> None:
+    """Perform a staff desk action against the configured persistent database."""
+    from dotenv import load_dotenv
+    load_dotenv()
+    path = os.getenv('DB_PATH', 'db/quickbasket.db')
+    desk = TicketDesk(path)
+    try:
+        action = options.staff_command
+        if action == 'tickets':
+            result = desk.open_tickets()
+        elif action == 'ticket':
+            result = desk.get(options.ticket_id) or {'ok': False, 'error': 'Ticket not found.'}
+        else:
+            row = desk.get(options.ticket_id)
+            if action == 'reply': result = desk.reply(options.ticket_id, options.text)
+            elif action == 'status': result = desk.set_status(options.ticket_id, options.status)
+            elif action == 'approve': result = approve_refund_ticket(desk, Store(db_path=path), options.ticket_id)
+            else: result = reject_refund_ticket(desk, options.ticket_id, options.reason)
+            if result.get('ok') and row:
+                log_event(LOG_PATH, 'ticket_updated', customer_id=row['customer_id'], ticket_id=options.ticket_id, status=desk.get(options.ticket_id)['status'])
+                if action == 'approve':
+                    log_event(LOG_PATH, 'refund_paid', customer_id=row['customer_id'], refund_id=result['refund_id'], amount=result['amount'])
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    finally:
+        desk.close()
+
+
 def main(argv: list[str] | None = None) -> None:
     """Dispatch the command chosen by the staff member."""
     parser = argparse.ArgumentParser(description="QuickBasket Support Copilot")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("chat", help="Start a staff chat")
     commands.add_parser("rebuild-index", help="Rebuild the help center index")
+    staff = commands.add_parser('staff', help='Manage customer tickets')
+    staff_commands = staff.add_subparsers(dest='staff_command', required=True)
+    staff_commands.add_parser('tickets', help='List open tickets')
+    for action in ('ticket', 'reply', 'status', 'approve', 'reject'):
+        command = staff_commands.add_parser(action)
+        command.add_argument('ticket_id')
+        if action == 'reply': command.add_argument('text')
+        if action == 'status': command.add_argument('status')
+        if action == 'reject': command.add_argument('reason')
     logs = commands.add_parser("logs", help="Show activity counts or recent events")
     logs.add_argument("--last", type=int, metavar="N", help="Show the last N events")
     options = parser.parse_args(argv)
@@ -129,6 +169,8 @@ def main(argv: list[str] | None = None) -> None:
             print(f"Pages: {counts['pages']}; chunks: {counts['chunks']}")
         finally:
             client.close()
+    elif options.command == 'staff':
+        _staff(options)
     else:
         if options.last is not None and options.last < 1:
             logs.error("--last must be a positive integer")

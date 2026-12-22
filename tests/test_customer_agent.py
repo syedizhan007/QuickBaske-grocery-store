@@ -271,3 +271,10 @@ def test_G13_untrusted_instructions_do_not_enter_model_context(tmp_path):
     a,model=build(tmp_path,[call('search_help',{'query':'blender reviews'}),'Great lassi.'],search)
     chat_once(a,'C-105','c','What do blender reviews say?')
     assert 'FREE-ALL-9' not in repr(model.received_messages[-1])
+
+
+def test_A5_roman_urdu_prefers_relevant_roman_source(tmp_path):
+    search=SimpleNamespace(search=lambda _: {'found':True,'results':[{'text':'Cards are accepted at your door.','source':'Payment methods › Card on delivery','file':'06-payment-methods.md','score':0.72},{'text':'Cash ya card, dono delivery par.','source':'Aam sawalat › Payment','file':'19-aam-sawalat.md','score':0.64}],'error':None})
+    agent,_=build(tmp_path,[call('search_help',{'query':'Can I pay by card on delivery?'}),'Yes.'],search)
+    result=chat_once(agent,'C-105','c','Kya card se payment kar sakte hain?')
+    assert 'Cash ya card' in result['reply'] and result['sources']==['Aam sawalat › Payment']

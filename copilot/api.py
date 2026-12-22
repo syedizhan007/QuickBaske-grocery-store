@@ -2,6 +2,7 @@
 
 import os
 import secrets
+import re
 from contextlib import asynccontextmanager
 from threading import Lock
 
@@ -15,6 +16,9 @@ from copilot.customer_agent import build_customer_agent, chat_once, check_login,
 from copilot.knowledge import HelpSearch
 from copilot.logs import log_event
 from copilot.store import Store
+from copilot.store import normalize_order_id
+from copilot.tickets import TicketDesk, detect_handover
+from copilot.logs import redact_text
 
 
 class LoginRequest(BaseModel):
@@ -50,18 +54,23 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
         yield
         if hasattr(app.state, 'vector_client'):
             app.state.vector_client.close()
+        if getattr(app.state, 'owns_desk', False):
+            app.state.desk.close()
 
     app = FastAPI(title='QuickBasket Customer Assistant', lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=[frontend_origin or os.getenv('FRONTEND_ORIGIN', 'http://localhost:3000')], allow_methods=['GET', 'POST'], allow_headers=['Authorization', 'Content-Type'])
     app.state.sessions = {}
     app.state.customers = customers if customers is not None else load_customers()
-    app.state.store = store if store is not None else Store()
-    app.state.desk = desk if desk is not None else _UnavailableDesk()
+    db_path = os.getenv('DB_PATH', 'db/quickbasket.db')
+    app.state.store = store if store is not None else Store(db_path=db_path)
+    model_obj = model if model is not None else get_model()
+    app.state.owns_desk = desk is None
+    app.state.desk = desk if desk is not None else TicketDesk(db_path, triage_model=model_obj, store=app.state.store)
     if search is None:
         client = get_vector_client(force_disable_check_same_thread=True)
         search = _LockedSearch(HelpSearch(client, get_embeddings(), collection=os.getenv('QDRANT_COLLECTION', 'quickbasket_help'), min_score=float(os.getenv('MIN_SCORE', '0.6'))))
         app.state.vector_client = client
-    app.state.agent = build_customer_agent(model if model is not None else get_model(), app.state.store, app.state.desk, search, app.state.customers, log_path=log_path)
+    app.state.agent = build_customer_agent(model_obj, app.state.store, app.state.desk, search, app.state.customers, log_path=log_path)
 
     def authenticate(authorization: str | None = Header(default=None)):
         prefix = 'Bearer '
@@ -92,14 +101,49 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
 
     @app.post('/api/chat')
     def chat(body: ChatRequest, customer_id: str = Depends(authenticate)):
+        handover = None
         try:
             message = body.message
             for token in app.state.sessions:
                 message = message.replace(token, '[SESSION]')
-            result = chat_once(app.state.agent, customer_id, body.chat_id, message)
+            reason = detect_handover(message)
+            if reason and callable(getattr(app.state.desk, 'create', None)):
+                match = re.search(r'(?<![\w-])#?QB(?:-|\s+)?\d{4}(?![\w-])', message, re.IGNORECASE)
+                order_id = normalize_order_id(match.group()) if match else None
+                if order_id not in app.state.customers.get(customer_id, {}).get('order_ids', []):
+                    order_id = None
+                handover = app.state.desk.create(customer_id=customer_id, reason=reason, summary=redact_text(message.strip())[:120], order_id=order_id, chat_summary=message)
+                if handover.get('ok'):
+                    record = app.state.desk.get(handover['ticket_id']) if callable(getattr(app.state.desk, 'get', None)) else None
+                    if not handover.get('existing'):
+                        log_event(log_path, 'ticket_created', customer_id=customer_id, ticket_id=handover['ticket_id'], reason=reason, priority=record['priority'] if record else 'normal')
+                    else:
+                        log_event(log_path, 'ticket_updated', customer_id=customer_id, ticket_id=handover['ticket_id'], status=handover['status'])
+                    log_event(log_path, 'escalated', customer_id=customer_id, ticket_id=handover['ticket_id'], reason=reason)
+            if handover and handover.get('ok'):
+                existing_ticket = {'ticket_id': handover['ticket_id'], 'status': handover['status']}
+                result = chat_once(app.state.agent, customer_id, body.chat_id, message, precreated_ticket=existing_ticket)
+            else:
+                result = chat_once(app.state.agent, customer_id, body.chat_id, message)
+            if handover and handover.get('ok'):
+                result['ticket'] = {'ticket_id': handover['ticket_id'], 'status': handover['status']}
+                if handover['ticket_id'] not in result['reply']:
+                    result['reply'] += f"\n\nTicket {handover['ticket_id']} is {handover['status']}. Our team replies within 24 hours."
         except Exception:
             log_event(log_path, 'error', 'ERROR', customer_id=customer_id, where='chat', error='Customer chat could not complete.')
             result = {'reply': 'Sorry, I could not complete that request. Please contact support to request a ticket.', 'sources': [], 'ticket': None}
+            if not handover and callable(getattr(app.state.desk, 'create', None)):
+                try:
+                    handover = app.state.desk.create(customer_id=customer_id, reason='tool_error', summary='Customer chat could not complete.')
+                    if handover.get('ok'):
+                        if not handover.get('existing'):
+                            log_event(log_path, 'ticket_created', customer_id=customer_id, ticket_id=handover['ticket_id'], reason='tool_error', priority='normal')
+                        log_event(log_path, 'escalated', customer_id=customer_id, ticket_id=handover['ticket_id'], reason='tool_error')
+                except Exception:
+                    handover = None
+            if handover and handover.get('ok'):
+                result['ticket'] = {'ticket_id': handover['ticket_id'], 'status': handover['status']}
+                result['reply'] = f"Sorry, the chat could not complete. Ticket {handover['ticket_id']} is {handover['status']}. Our team replies within 24 hours."
         return {'chat_id': body.chat_id, **result}
 
     @app.get('/api/tickets')
