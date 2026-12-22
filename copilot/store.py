@@ -2,6 +2,7 @@
 
 import json
 import re
+import sqlite3
 from datetime import date
 from pathlib import Path
 from threading import Lock
@@ -52,6 +53,16 @@ def _load_rows(path: Path) -> list[dict[str, Any]]:
         return json.load(source)
 
 
+def _next_ticket_id(db):
+    """Allocate a unique ticket number while holding an SQLite write transaction."""
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    high = 0
+    for table in ('store_tickets', 'customer_tickets'):
+        if table in tables:
+            high = max(high, db.execute(f'SELECT COALESCE(MAX(id), 0) FROM {table}').fetchone()[0])
+    return high + 1
+
+
 def _mask_order_phone(phone: str) -> str:
     digits = re.sub(r"[^0-9]", "", phone)
     if digits.startswith("923"):
@@ -64,7 +75,7 @@ def _mask_order_phone(phone: str) -> str:
 class Store:
     """Read the seed data and keep independent runtime records per instance."""
 
-    def __init__(self, data_dir: str | Path = "data", today: str | None = None) -> None:
+    def __init__(self, data_dir: str | Path = "data", today: str | None = None, db_path: str | Path | None = None) -> None:
         directory = Path(data_dir)
         self._today = date.fromisoformat(today if today is not None else store_today())
         self._orders = {row["order_id"]: row for row in _load_rows(directory / "orders.json")}
@@ -72,6 +83,32 @@ class Store:
         self._refunds: dict[tuple[str, str], dict[str, Any]] = {}
         self._tickets: list[dict[str, Any]] = []
         self._record_lock = Lock()
+        self._db_path = str(db_path) if db_path is not None else None
+        if self._db_path is not None:
+            if self._db_path == ':memory:':
+                raise ValueError('Use an on-disk database for persistent Store records.')
+            Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(self._db_path, timeout=30) as db:
+                db.execute('CREATE TABLE IF NOT EXISTS store_refunds (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL, sku TEXT NOT NULL, reason TEXT NOT NULL, amount INTEGER NOT NULL, UNIQUE(order_id, sku))')
+                db.execute('CREATE TABLE IF NOT EXISTS store_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, summary TEXT NOT NULL, category TEXT NOT NULL, priority TEXT NOT NULL, order_id TEXT)')
+
+    def _load_persisted_refunds(self, db):
+        rows = db.execute('SELECT id, order_id, sku, reason, amount FROM store_refunds ORDER BY id').fetchall()
+        self._refunds = {(order_id, sku): {'refund_id': f'RF-{ident:04d}', 'order_id': order_id, 'sku': sku, 'reason': reason, 'amount': amount} for ident, order_id, sku, reason, amount in rows}
+
+    def _issue_refund_in_transaction(self, db, order_id, sku, reason, max_amount=None):
+        """Recheck and insert while caller holds an SQLite write transaction."""
+        canonical_id = normalize_order_id(order_id) or ''
+        canonical_sku = sku.upper()
+        canonical_reason = _normalize_reason(reason)
+        self._load_persisted_refunds(db)
+        check = self._check_refund(canonical_id, canonical_sku, canonical_reason)
+        if not check['eligible']:
+            return {'ok': False, 'error': check['message']}
+        if max_amount is not None and check['amount'] > max_amount:
+            return {'ok': False, 'error': 'Refund requires staff review.'}
+        cursor = db.execute('INSERT INTO store_refunds(order_id, sku, reason, amount) VALUES (?, ?, ?, ?)', (canonical_id, canonical_sku, canonical_reason, check['amount']))
+        return {'ok': True, 'refund_id': f'RF-{cursor.lastrowid:04d}', 'amount': check['amount']}
 
     def get_order(self, order_id: str) -> dict[str, Any] | None:
         """Look up an order and return a fresh record with its private fields masked."""
@@ -130,6 +167,9 @@ class Store:
         """Check an item line without recording a refund."""
         canonical_id = normalize_order_id(order_id) or ""
         with self._record_lock:
+            if self._db_path is not None:
+                with sqlite3.connect(self._db_path, timeout=30) as db:
+                    self._load_persisted_refunds(db)
             return self._check_refund(canonical_id, sku.upper(), _normalize_reason(reason))
 
     def _check_refund(self, order_id: str, sku: str, reason: str) -> RefundCheck:
@@ -165,15 +205,26 @@ class Store:
             "message": "This item line is eligible for a refund.",
         }
 
-    def issue_refund(self, order_id: str, sku: str, reason: str) -> dict[str, Any]:
+    def issue_refund(self, order_id: str, sku: str, reason: str, *, max_amount: int | None = None) -> dict[str, Any]:
         """Recheck eligibility and record one simulated refund if allowed."""
         canonical_id = normalize_order_id(order_id) or ""
         canonical_sku = sku.upper()
         canonical_reason = _normalize_reason(reason)
         with self._record_lock:
+            if self._db_path is not None:
+                with sqlite3.connect(self._db_path, timeout=30, isolation_level=None) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    result = self._issue_refund_in_transaction(db, canonical_id, canonical_sku, canonical_reason, max_amount=max_amount)
+                    if not result['ok']:
+                        db.rollback()
+                        return result
+                    db.commit()
+                    return result
             check = self._check_refund(canonical_id, canonical_sku, canonical_reason)
             if not check["eligible"]:
                 return {"ok": False, "error": check["message"]}
+            if max_amount is not None and check['amount'] > max_amount:
+                return {'ok': False, 'error': 'Refund requires staff review.'}
 
             refund_id = f"RF-{len(self._refunds) + 1:04d}"
             amount = check["amount"]
@@ -189,6 +240,9 @@ class Store:
     def list_refunds(self) -> list[dict[str, Any]]:
         """Return a snapshot of the refunds issued by this store."""
         with self._record_lock:
+            if self._db_path is not None:
+                with sqlite3.connect(self._db_path, timeout=30) as db:
+                    self._load_persisted_refunds(db)
             return [record.copy() for record in self._refunds.values()]
 
     def create_ticket(
@@ -209,6 +263,13 @@ class Store:
                 return {"ok": False, "error": "Order not found."}
 
         with self._record_lock:
+            if self._db_path is not None:
+                with sqlite3.connect(self._db_path, timeout=30, isolation_level=None) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    ident = _next_ticket_id(db)
+                    db.execute('INSERT INTO store_tickets(id, summary, category, priority, order_id) VALUES (?, ?, ?, ?, ?)', (ident, summary, category, priority, canonical_id))
+                    db.commit()
+                    return {'ok': True, 'ticket_id': f'T-{ident:04d}'}
             ticket_id = f"T-{len(self._tickets) + 1:04d}"
             self._tickets.append({
                 "ticket_id": ticket_id,
@@ -222,4 +283,8 @@ class Store:
     def list_tickets(self) -> list[dict[str, Any]]:
         """Return a snapshot of the tickets opened by this store."""
         with self._record_lock:
+            if self._db_path is not None:
+                with sqlite3.connect(self._db_path, timeout=30) as db:
+                    rows = db.execute('SELECT id, summary, category, priority, order_id FROM store_tickets ORDER BY id').fetchall()
+                return [{'ticket_id': f'T-{ident:04d}', 'summary': summary, 'category': category, 'priority': priority, 'order_id': order_id} for ident, summary, category, priority, order_id in rows]
             return [ticket.copy() for ticket in self._tickets]
