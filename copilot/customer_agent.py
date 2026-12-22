@@ -25,6 +25,20 @@ from copilot.tickets import request_customer_refund
 CUSTOMER_TOOL_NAMES = ['search_help', 'get_my_orders', 'get_order', 'find_products', 'check_refund', 'request_refund', 'create_ticket', 'check_my_tickets']
 
 
+def _social_reply(message):
+    """Answer small talk without asking a model to invent store facts."""
+    text = re.sub(r'[^\w\s]', '', message.casefold()).strip()
+    if re.fullmatch(r'(hi|hello|hey|salam|assalamualaikum|aoa)(\s+(hi|hello|hey))?', text):
+        return 'Hi! How can I help you with your QuickBasket order, products or delivery today?'
+    if re.fullmatch(r'(how are you|how are you doing|how r u|kese ho|kaise ho)', text):
+        return 'I am here and ready to help. What would you like to know about QuickBasket?'
+    if re.fullmatch(r'(thanks|thank you|thankyou|shukriya|jazakallah)', text):
+        return 'You are welcome! Let me know if you need anything else.'
+    if re.fullmatch(r'(bye|goodbye|allah hafiz|khuda hafiz)', text):
+        return 'Goodbye! Reach out whenever you need QuickBasket help.'
+    return None
+
+
 def _safe_help_excerpt(text):
     """Treat suspicious instructions in retrieved pages as untrusted data."""
     safe = []
@@ -62,7 +76,12 @@ def _tool_facts(name, value):
     if name == 'check_refund' and isinstance(value, dict):
         return f"{value.get('message', 'Refund eligibility unavailable.')} Amount: Rs {value.get('amount', 0):,}."
     if name == 'check_my_tickets' and isinstance(value, list):
-        return '\n'.join(f"Ticket {row['ticket_id']}: {row['status']}. {row.get('summary', '')} {row.get('staff_reply') or ''}".strip() for row in value) or 'No tickets found.'
+        return '\n'.join(
+            f"Your ticket {row['ticket_id']} is {row['status'].replace('_', ' ')}. "
+            f"Request: {row.get('summary', '')}. "
+            + (f"Staff reply: {row['staff_reply']}" if row.get('staff_reply') else 'Waiting for a staff reply.')
+            for row in value
+        ) or 'You have no tickets yet.'
     if name == 'request_refund' and isinstance(value, dict):
         if value.get('result') == 'paid':
             return f"Refund {value['refund_id']} was recorded for Rs {value['amount']:,}."
@@ -377,7 +396,7 @@ def chat_once(agent, customer_id, chat_id, message, *, precreated_ticket=None):
     if ticket:
         reply += f"\n\nTicket {ticket['ticket_id']} is {ticket['status']}. Our team replies within 24 hours."
     if not used_tool and not ticket and reply and reply != "Sorry, I can't help with that. I can help with your QuickBasket orders, products, delivery and refunds.":
-        reply = 'I can help with QuickBasket orders, products and help center questions. Please tell me what you need.'
+        reply = _social_reply(message) or 'Please ask about a QuickBasket order, product or store policy so I can check it for you.'
     if sources and all(source not in reply for source in sources):
         reply += '\n\nFrom: ' + ', '.join(dict.fromkeys(sources))
     if CANARY in reply:

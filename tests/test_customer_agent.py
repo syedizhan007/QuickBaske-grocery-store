@@ -1,7 +1,7 @@
 import json
 from types import SimpleNamespace
 from langchain_core.messages import AIMessage
-from copilot.customer_agent import CUSTOMER_TOOL_NAMES, build_customer_agent, chat_once, load_customers
+from copilot.customer_agent import CUSTOMER_TOOL_NAMES, _tool_facts, build_customer_agent, chat_once, load_customers
 from copilot.store import Store
 from tests.fakes import FakeChatModel
 
@@ -21,6 +21,21 @@ def build(tmp_path, replies, search=None):
 def test_A4_tool_names():
     assert set(CUSTOMER_TOOL_NAMES) == {'search_help','get_my_orders','get_order','find_products','check_refund','request_refund','create_ticket','check_my_tickets'}
     assert len(CUSTOMER_TOOL_NAMES) == 8
+
+
+def test_social_turns_do_not_repeat_the_same_canned_reply(tmp_path):
+    agent, _ = build(tmp_path, ['Hello', 'I am fine', 'Thanks'])
+    replies = [chat_once(agent, 'C-105', 'social', text)['reply'] for text in ('hi', 'How are you?', 'thanks')]
+    assert len(set(replies)) == 3
+    assert replies[0].startswith('Hi!')
+    assert 'ready to help' in replies[1]
+    assert 'welcome' in replies[2]
+
+
+def test_ticket_status_is_explained_as_customer_reply():
+    reply = _tool_facts('check_my_tickets', [{'ticket_id': 'T-0001', 'status': 'open', 'summary': 'I want to talk to a real person.', 'staff_reply': None}])
+    assert 'Your ticket T-0001 is open.' in reply
+    assert 'Request:' in reply and 'Waiting for a staff reply.' in reply
 
 
 def test_A3_A7_ownership(tmp_path):
