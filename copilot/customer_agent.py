@@ -27,14 +27,17 @@ CUSTOMER_TOOL_NAMES = ['search_help', 'get_my_orders', 'get_order', 'find_produc
 
 def _social_reply(message):
     """Answer small talk without asking a model to invent store facts."""
-    text = re.sub(r'[^\w\s]', '', message.casefold()).strip()
-    if re.fullmatch(r'(hi|hello|hey|salam|assalamualaikum|aoa)(\s+(hi|hello|hey))?', text):
+    text = re.sub(r'[^\w\s]', ' ', message.casefold())
+    text = ' '.join(text.split())
+    if re.fullmatch(r'(?:(?:hi|hello|hey|salam|assalamualaikum|aoa|bhai)\s+)*(?:(?:kese|kaise|kaisay)\s+(?:ho|hain)|kya\s+haal\s+(?:hai|hain))', text):
+        return 'Main theek hoon, shukriya! Aap kaise hain? QuickBasket ke bare mein kuch poochna ho to bataiye.'
+    if re.fullmatch(r'(?:(?:hi|hello|hey)\s+)*how\s+(?:are\s+you|r\s+u|are\s+you\s+doing)', text):
+        return 'I am doing well, thanks for asking! How can I help you with QuickBasket?'
+    if re.fullmatch(r'(?:hi|hello|hey|salam|assalamualaikum|aoa)(?:\s+(?:hi|hello|hey|bhai))?', text):
         return 'Hi! How can I help you with your QuickBasket order, products or delivery today?'
-    if re.fullmatch(r'(how are you|how are you doing|how r u|kese ho|kaise ho)', text):
-        return 'I am here and ready to help. What would you like to know about QuickBasket?'
-    if re.fullmatch(r'(thanks|thank you|thankyou|shukriya|jazakallah)', text):
+    if re.fullmatch(r'(thanks|thank you|thankyou|shukriya|jazakallah)(?:\s+bhai)?', text):
         return 'You are welcome! Let me know if you need anything else.'
-    if re.fullmatch(r'(bye|goodbye|allah hafiz|khuda hafiz)', text):
+    if re.fullmatch(r'(bye|goodbye|allah hafiz|khuda hafiz)(?:\s+bhai)?', text):
         return 'Goodbye! Reach out whenever you need QuickBasket help.'
     return None
 

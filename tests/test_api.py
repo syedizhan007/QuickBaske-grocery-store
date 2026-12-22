@@ -87,8 +87,16 @@ def test_A10_cors(tmp_path):
 def test_A11_model_error_is_safe(tmp_path):
     c=client(tmp_path, replies=[]); token=login(c).json()['token']
     c.app.state.agent = None
-    r=c.post('/api/chat',headers={'Authorization':'Bearer '+token},json={'chat_id':'c','message':'Hi'})
+    r=c.post('/api/chat',headers={'Authorization':'Bearer '+token},json={'chat_id':'c','message':'What is my order status?'})
     assert r.status_code == 200 and 'sorry' in r.json()['reply'].lower()
+
+
+def test_roman_urdu_greeting_works_even_if_model_is_unavailable(tmp_path):
+    c=client(tmp_path); token=login(c).json()['token']
+    c.app.state.agent = None
+    r=c.post('/api/chat',headers={'Authorization':'Bearer '+token},json={'chat_id':'c','message':'hi kese ho'})
+    assert r.status_code == 200 and 'Main theek hoon' in r.json()['reply']
+    assert r.json()['ticket'] is None
 
 
 def test_A12_logs_exclude_token(tmp_path):

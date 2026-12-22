@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from copilot.config import get_embeddings, get_model, get_vector_client
-from copilot.customer_agent import build_customer_agent, chat_once, check_login, load_customers
+from copilot.customer_agent import _social_reply, build_customer_agent, chat_once, check_login, load_customers
 from copilot.knowledge import HelpSearch
 from copilot.logs import log_event
 from copilot.store import Store
@@ -181,7 +181,8 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
                 active_tokens = list(app.state.sessions)
             for token in active_tokens:
                 message = message.replace(token, '[SESSION]')
-            quick = _quick_customer_reply(message, customer_id, app.state.desk)
+            social = _social_reply(message)
+            quick = {'reply': social, 'sources': [], 'ticket': None} if social else _quick_customer_reply(message, customer_id, app.state.desk)
             if quick is not None:
                 log_event(log_path, 'message_in', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=message)
                 log_event(log_path, 'message_out', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=quick['reply'])

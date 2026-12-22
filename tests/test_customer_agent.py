@@ -28,8 +28,15 @@ def test_social_turns_do_not_repeat_the_same_canned_reply(tmp_path):
     replies = [chat_once(agent, 'C-105', 'social', text)['reply'] for text in ('hi', 'How are you?', 'thanks')]
     assert len(set(replies)) == 3
     assert replies[0].startswith('Hi!')
-    assert 'ready to help' in replies[1]
+    assert 'doing well' in replies[1]
     assert 'welcome' in replies[2]
+
+
+def test_roman_urdu_social_turn_with_greeting(tmp_path):
+    agent, _ = build(tmp_path, ['unverified model reply'])
+    reply = chat_once(agent, 'C-105', 'social-urdu', 'hi kese ho')['reply']
+    assert 'Main theek hoon' in reply
+    assert 'Please ask about a QuickBasket order' not in reply
 
 
 def test_ticket_status_is_explained_as_customer_reply():
