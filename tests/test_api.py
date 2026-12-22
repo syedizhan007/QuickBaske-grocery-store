@@ -37,6 +37,45 @@ def test_A8_A9_chat(tmp_path):
     assert c.get('/api/tickets',headers=headers).json() == {'tickets':[]}
 
 
+def test_roman_urdu_policy_questions_use_verified_pages_when_model_is_unavailable(tmp_path):
+    c = client(tmp_path)
+    c.app.state.agent = None
+    headers = {'Authorization': 'Bearer ' + login(c).json()['token']}
+    for question, expected, source in (
+        ('“Delivery fee kitni hai?”', 'Rs 150', 'Delivery times and fees › Delivery fee'),
+        ('“Kya card se payment kar sakta hoon?”', 'card machine', 'Payment methods › Card on delivery'),
+    ):
+        result = c.post('/api/chat', headers=headers, json={'chat_id': 'same-chat', 'message': question}).json()
+        assert expected in result['reply']
+        assert result['sources'] == [source]
+        assert result['ticket'] is None
+
+
+def test_ticket_status_does_not_include_previous_policy_answer(tmp_path):
+    rows = [{'ticket_id': 'T-0001', 'status': 'open', 'summary': 'Need a person.', 'staff_reply': None}]
+    c = TestClient(create_app(model=FakeChatModel(replies=[]), store=Store(), desk=SimpleNamespace(for_customer=lambda _: rows), search=SimpleNamespace(search=lambda _: {'found': False, 'results': [], 'error': None}), customers=load_customers(), log_path=tmp_path/'events.jsonl'))
+    c.app.state.agent = None
+    headers = {'Authorization': 'Bearer ' + login(c).json()['token']}
+    c.post('/api/chat', headers=headers, json={'chat_id': 'same-chat', 'message': 'Kya card se payment kar sakta hoon?'})
+    result = c.post('/api/chat', headers=headers, json={'chat_id': 'same-chat', 'message': 'Mere tickets ka status batao.'}).json()
+    assert 'T-0001' in result['reply']
+    assert 'card' not in result['reply'].lower()
+    assert result['sources'] == []
+
+
+def test_roman_urdu_human_request_creates_ticket_without_model_call(tmp_path):
+    from copilot.tickets import TicketDesk
+    desk = TicketDesk(tmp_path / 'tickets.db')
+    c = TestClient(create_app(model=FakeChatModel(replies=[]), store=Store(), desk=desk, search=SimpleNamespace(search=lambda _: {'found': False, 'results': [], 'error': None}), customers=load_customers(), log_path=tmp_path/'events.jsonl'))
+    c.app.state.agent = None
+    headers = {'Authorization': 'Bearer ' + login(c).json()['token']}
+    result = c.post('/api/chat', headers=headers, json={'chat_id': 'c', 'message': '“Mujhe support person se baat karni hai.”'}).json()
+    assert result['ticket']['ticket_id'] == 'T-0001'
+    assert 'support team' in result['reply']
+    assert desk.for_customer('C-105')[0]['ticket_id'] == 'T-0001'
+    desk.close()
+
+
 def test_A10_cors(tmp_path):
     c=client(tmp_path)
     a=c.options('/api/chat', headers={'Origin':'http://localhost:3000','Access-Control-Request-Method':'POST'})

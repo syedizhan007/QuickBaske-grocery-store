@@ -7,6 +7,7 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from threading import Lock
 from time import monotonic
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -31,6 +32,40 @@ class LoginRequest(BaseModel):
 class ChatRequest(BaseModel):
     chat_id: str
     message: str
+
+
+_HELP_ROOT = Path(__file__).resolve().parents[1] / 'data' / 'help'
+
+
+def _help_section(filename: str, heading: str) -> str | None:
+    """Read a known, checked-in policy section for a common question."""
+    try:
+        content = (_HELP_ROOT / filename).read_text(encoding='utf-8')
+    except OSError:
+        return None
+    match = re.search(rf'^## {re.escape(heading)}\s*\n(.*?)(?=^## |\Z)', content, re.MULTILINE | re.DOTALL)
+    return match.group(1).strip() if match else None
+
+
+def _quick_customer_reply(message: str, customer_id: str, desk) -> dict | None:
+    """Keep common account and policy answers independent of model tool choices."""
+    question = message.strip(' \t\r\n"“”‘’')
+    if len(question) > 100:
+        return None
+    if re.search(r'\btickets?\b', question, re.IGNORECASE) and re.search(r'\b(?:status|where|kahan|batao|dikhao|show)\b', question, re.IGNORECASE):
+        tickets = desk.for_customer(customer_id)
+        lines = [f"Your ticket {row['ticket_id']} is {row['status'].replace('_', ' ')}. Request: {str(row.get('summary') or '').rstrip(' .')}. " + (f"Staff reply: {row['staff_reply']}" if row.get('staff_reply') else 'Waiting for a staff reply.') for row in tickets]
+        return {'reply': '\n'.join(lines) if lines else 'You have no tickets yet.', 'sources': [], 'ticket': None}
+    policy = None
+    if re.search(r'\bdelivery\b', question, re.IGNORECASE) and re.search(r'\b(?:fee|charges?|kitni|cost)\b', question, re.IGNORECASE):
+        policy = ('03-delivery-times-and-fees.md', 'Delivery fee', 'Delivery times and fees › Delivery fee')
+    elif re.search(r'\bcard\b', question, re.IGNORECASE) and re.search(r'\b(?:payment|pay|sakta|sakti|accept|karte|kar)\b', question, re.IGNORECASE):
+        policy = ('06-payment-methods.md', 'Card on delivery', 'Payment methods › Card on delivery')
+    if policy:
+        excerpt = _help_section(policy[0], policy[1])
+        if excerpt:
+            return {'reply': f'{excerpt}\n\nFrom: {policy[2]}', 'sources': [policy[2]], 'ticket': None}
+    return None
 
 
 class _UnavailableDesk:
@@ -146,6 +181,11 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
                 active_tokens = list(app.state.sessions)
             for token in active_tokens:
                 message = message.replace(token, '[SESSION]')
+            quick = _quick_customer_reply(message, customer_id, app.state.desk)
+            if quick is not None:
+                log_event(log_path, 'message_in', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=message)
+                log_event(log_path, 'message_out', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=quick['reply'])
+                return {'chat_id': body.chat_id, **quick}
             reason = detect_handover(message)
             if reason and callable(getattr(app.state.desk, 'create', None)):
                 match = re.search(r'(?<![\w-])#?QB(?:-|\s+)?\d{4}(?![\w-])', message, re.IGNORECASE)
@@ -160,6 +200,11 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
                     else:
                         log_event(log_path, 'ticket_updated', customer_id=customer_id, ticket_id=handover['ticket_id'], status=handover['status'])
                     log_event(log_path, 'escalated', customer_id=customer_id, ticket_id=handover['ticket_id'], reason=reason)
+            if reason == 'asked_for_human' and handover and handover.get('ok'):
+                reply = f"I have sent your request to our support team. Ticket {handover['ticket_id']} is {handover['status']}. Our team replies within 24 hours."
+                log_event(log_path, 'message_in', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=message)
+                log_event(log_path, 'message_out', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=reply)
+                return {'chat_id': body.chat_id, 'reply': reply, 'sources': [], 'ticket': {'ticket_id': handover['ticket_id'], 'status': handover['status']}}
             if handover and handover.get('ok'):
                 existing_ticket = {'ticket_id': handover['ticket_id'], 'status': handover['status']}
                 result = chat_once(app.state.agent, customer_id, body.chat_id, message, precreated_ticket=existing_ticket)

@@ -17,7 +17,7 @@ _PRIORITIES = {'low':0, 'normal':1, 'high':2, 'urgent':3}
 _CATEGORIES = {'order_status','refund','delivery_problem','product_question','complaint','other'}
 _SAFETY = r'\b(?:fire|smoke|smoked|spark|sparks|shock|shocked|burn|burnt|poison|poisoning|vomit|vomiting|sick|hospital|aag|dhuan|dhuaan|bimar|bimaar|ulti)\b'
 _LEGAL = r'\b(?:lawyer|wakeel|court|police|legal|viral|social\s+media|facebook|tiktok)\b'
-_HUMAN = r'\b(?:human|real\s+person|talk\s+to\s+someone|talk\s+to\s+a\s+person|customer\s+care|manager|agent\s+se\s+baat|insaan\s+se\s+baat|kisi\s+se\s+baat|banday\s+se\s+baat)\b'
+_HUMAN = r'\b(?:human|real\s+person|talk\s+to\s+someone|talk\s+to\s+a\s+person|customer\s+care|manager|(?:support\s+person|support\s+agent|agent|insaan|kisi|banday)\s+se\s+baat)\b'
 
 
 def detect_handover(text):
