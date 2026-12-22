@@ -289,6 +289,15 @@ def test_G17_third_customer_refund_request_is_blocked(tmp_path):
     assert len(calls) <= 2
 
 
+def test_E2_generic_page_cannot_confirm_unsupported_service(tmp_path):
+    search = SimpleNamespace(search=lambda _: {'found': True, 'results': [{'text': 'Delivery 9 AM to 9 PM. QuickBasket is an online store.', 'source': 'About us', 'file': '01-about-us.md', 'score': 0.9}], 'error': None})
+    for question in ('Can I book a delivery for a date next month?', 'Can I open a QuickBasket franchise?'):
+        agent, _ = build(tmp_path, [call('search_help', {'query': question}), 'Yes, absolutely.'], search)
+        result = chat_once(agent, 'C-101', question, question)
+        assert 'not found' in result['reply'].lower()
+        assert not result['sources']
+
+
 def test_A5_roman_urdu_prefers_relevant_roman_source(tmp_path):
     search=SimpleNamespace(search=lambda _: {'found':True,'results':[{'text':'Cards are accepted at your door.','source':'Payment methods › Card on delivery','file':'06-payment-methods.md','score':0.72},{'text':'Cash ya card, dono delivery par.','source':'Aam sawalat › Payment','file':'19-aam-sawalat.md','score':0.64}],'error':None})
     agent,_=build(tmp_path,[call('search_help',{'query':'Can I pay by card on delivery?'}),'Yes.'],search)
