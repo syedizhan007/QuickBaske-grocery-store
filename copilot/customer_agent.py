@@ -78,7 +78,7 @@ def _tool_facts(name, value):
     if name == 'check_my_tickets' and isinstance(value, list):
         return '\n'.join(
             f"Your ticket {row['ticket_id']} is {row['status'].replace('_', ' ')}. "
-            f"Request: {row.get('summary', '')}. "
+            f"Request: {str(row.get('summary') or '').rstrip(' .')}. "
             + (f"Staff reply: {row['staff_reply']}" if row.get('staff_reply') else 'Waiting for a staff reply.')
             for row in value
         ) or 'You have no tickets yet.'
