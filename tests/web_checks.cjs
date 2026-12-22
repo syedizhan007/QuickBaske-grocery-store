@@ -1,0 +1,43 @@
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+(async () => {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  let chats = [];
+  await page.route('**/api/**', async route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if (path === '/api/login') return route.fulfill({ json: req.postDataJSON().last4 === '4567' ? { token:'fake-session', customer_id:'C-101', name:'Ayesha' } : { detail:'Wrong customer ID or digits.' }, status: req.postDataJSON().last4 === '4567' ? 200 : 401 });
+    if (path === '/api/chat') { chats.push(req.postDataJSON()); return route.fulfill({ json:{ chat_id:chats.at(-1).chat_id, reply:'Hello from QuickBasket', sources:['Delivery times › Fee'], ticket:{ ticket_id:'T-0001', status:'open' } } }); }
+    if (path === '/api/tickets') return route.fulfill({ json:{ tickets:[{ ticket_id:'T-0001', status:'waiting_on_customer', summary:'Need help', staff_reply:'We are checking.' }] } });
+    if (path === '/api/logout') return route.fulfill({ json:{ok:true} });
+    return route.fulfill({ status:404 });
+  });
+  await page.goto('http://127.0.0.1:3112', { timeout: 10000 });
+  await page.getByLabel('Customer ID').fill('C-101');
+  await page.getByLabel('Last 4 phone digits').fill('0000');
+  await page.getByRole('button', { name:'Sign in' }).click();
+  await page.getByRole('alert').waitFor();
+  await page.getByLabel('Last 4 phone digits').fill('4567');
+  await page.getByRole('button', { name:'Sign in' }).click();
+  await page.getByLabel('Customer message').fill('Delivery fee?');
+  await page.getByRole('button', {name:'Send message'}).click();
+  await page.getByText('Delivery times › Fee').waitFor();
+  await page.getByText('T-0001', {exact:false}).first().waitFor();
+  await page.getByRole('button', {name:'My tickets'}).click();
+  await page.getByText('We are checking.').waitFor();
+  await page.getByRole('button', {name:'Support chat'}).click();
+  await page.getByRole('button', {name:'Talk to a person'}).click();
+  await page.getByText('Hello from QuickBasket').last().waitFor();
+  assert.match(chats.at(-1).message, /person/i);
+  const old = chats.at(-1).chat_id;
+  await page.getByRole('button', {name:'New chat'}).click();
+  await page.getByLabel('Customer message').fill('Hello');
+  await page.getByRole('button', {name:'Send message'}).click();
+  await page.getByText('Hello from QuickBasket').waitFor();
+  assert.notEqual(chats.at(-1).chat_id, old);
+  await page.getByRole('button', {name:'Log out'}).click();
+  await page.getByLabel('Customer ID').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await browser.close();
+  console.log('W1–W8 customer browser workflow passed');
+})().catch(e => { console.error(e); process.exit(1); });
