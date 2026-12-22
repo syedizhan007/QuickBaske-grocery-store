@@ -28,7 +28,7 @@ def test_G15_limit_and_customer_isolation(client):
 
 def test_G15_limit_expires(client,monkeypatch):
     import copilot.api as module
-    now=[1000.0]; monkeypatch.setattr(module.time,'monotonic',lambda:now[0])
+    now=[1000.0]; monkeypatch.setattr(module,'monotonic',lambda:now[0])
     h=auth(client)
     for i in range(20): assert client.post('/api/chat',headers=h,json={'chat_id':str(i),'message':'Hi'}).status_code==200
     now[0]+=601
@@ -43,7 +43,7 @@ def test_G16_five_failures_lock_only_one_id(client):
 
 def test_G16_lock_expires(client,monkeypatch):
     import copilot.api as module
-    now=[1000.0]; monkeypatch.setattr(module.time,'monotonic',lambda:now[0])
+    now=[1000.0]; monkeypatch.setattr(module,'monotonic',lambda:now[0])
     for _ in range(5): client.post('/api/login',json={'customer_id':'C-101','last4':'0000'})
     now[0]+=601
     assert client.post('/api/login',json={'customer_id':'C-101','last4':'4567'}).status_code==200
@@ -66,3 +66,15 @@ def test_G15_configurable_limit(tmp_path):
     c=TestClient(app); h=auth(c)
     assert c.post('/api/chat',headers=h,json={'chat_id':'1','message':'Hi'}).status_code==200
     assert c.post('/api/chat',headers=h,json={'chat_id':'2','message':'Hi'}).status_code==429
+
+
+def test_G18_session_token_in_chat_id_never_logged(client,tmp_path):
+    h=auth(client); token=h['Authorization'].split(' ',1)[1]
+    response=client.post('/api/chat',headers=h,json={'chat_id':token,'message':'Hi'})
+    assert response.status_code==400
+    assert token not in (tmp_path/'events.jsonl').read_text()
+
+
+def test_G16_unknown_id_locks_with_same_behavior(client):
+    for _ in range(5): assert client.post('/api/login',json={'customer_id':'C-999','last4':'0000'}).status_code==401
+    assert client.post('/api/login',json={'customer_id':'C-999','last4':'0000'}).status_code==429
