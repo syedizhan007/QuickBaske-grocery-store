@@ -307,6 +307,12 @@ def test_verified_order_gets_safe_natural_rewrite_when_agent_draft_is_poor(tmp_p
     assert len(composer.received_messages) == 1
 
 
+def test_roman_urdu_order_status_can_be_grounded(tmp_path):
+    a, _ = build(tmp_path, [call('get_order', {'order_id': 'QB-1005'}), 'Sample order QB-1005 delivery ke liye nikal chuka hai.'])
+    reply = chat_once(a, 'C-105', 'c', 'Mera order QB-1005 kahan hai?')['reply']
+    assert reply == 'Sample order QB-1005 delivery ke liye nikal chuka hai.'
+
+
 def test_A6_model_draft_is_not_kept_in_future_history(tmp_path):
     a, model=build(tmp_path,[call('get_my_orders',{}),'Delivery is free for all.','Hello again.'])
     first=chat_once(a,'C-105','c','Show my orders')

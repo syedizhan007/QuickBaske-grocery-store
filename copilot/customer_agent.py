@@ -106,7 +106,7 @@ def _grounded_order_reply(draft, facts):
     candidate = draft.casefold()
     ids = set(re.findall(r'\bQB-\d{4}\b', verified, re.IGNORECASE))
     mentioned_ids = set(re.findall(r'\bqb-\d{4}\b', candidate, re.IGNORECASE))
-    if not ids or not mentioned_ids or not mentioned_ids.issubset(ids):
+    if not ids or (mentioned_ids and not mentioned_ids.issubset(ids)):
         return None
     for amount in re.findall(r'\b(?:rs\.?\s*)?\d[\d,]*\b', draft, re.IGNORECASE):
         if amount.casefold() not in verified:
@@ -114,8 +114,17 @@ def _grounded_order_reply(draft, facts):
     unsupported = ('refund', 'free delivery', 'delivery is free', 'ticket', 'guaranteed', 'live location', 'arrive by', 'delivered today')
     if any(term in candidate and term not in verified for term in unsupported):
         return None
-    if not any(status in candidate for status in ('delivered', 'out for delivery', 'processing', 'cancelled', 'pending')):
+    status_words = {
+        'delivered': ('delivered', 'deliver ho', 'pahunch', 'mil chuka', 'mil gaya'),
+        'out for delivery': ('out for delivery', 'delivery ke liye nikal', 'raaste mein', 'raste mein'),
+        'processing': ('processing', 'process ho'),
+        'cancelled': ('cancelled', 'cancel ho'),
+        'pending': ('pending',),
+    }
+    if not any(status in verified and any(word in candidate for word in words) for status, words in status_words.items()):
         return None
+    if not mentioned_ids and len(ids) == 1:
+        draft = f'Sample order {next(iter(ids)).upper()}: ' + draft
     if not any(term in candidate for term in ('sample', 'demo')):
         draft = re.sub(r'\b(?:your|aapka|aapki)\s+order\b', 'sample order', draft, flags=re.IGNORECASE)
         draft = 'Demo account ka sample data: ' + draft
