@@ -171,6 +171,18 @@ def test_ordering_instructions_reject_unrelated_help_result(tmp_path):
     assert result['ticket'] is None
 
 
+def test_order_status_question_is_not_treated_as_ordering_instructions(tmp_path):
+    seen = []
+    def search(query):
+        seen.append(query)
+        return {'found': False, 'results': [], 'error': None}
+    c = TestClient(create_app(model=FakeChatModel(replies=[]), store=Store(), desk=SimpleNamespace(for_customer=lambda _: []), search=SimpleNamespace(search=search), customers=load_customers(), log_path=tmp_path/'events.jsonl'))
+    c.app.state.agent = None
+    headers = {'Authorization': 'Bearer ' + login(c, 'C-101', '4567').json()['token']}
+    c.post('/api/chat', headers=headers, json={'chat_id': 'status', 'message': 'How is my order?'}).json()
+    assert seen == []
+
+
 def test_A10_cors(tmp_path):
     c=client(tmp_path)
     a=c.options('/api/chat', headers={'Origin':'http://localhost:3000','Access-Control-Request-Method':'POST'})

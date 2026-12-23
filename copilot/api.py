@@ -117,7 +117,8 @@ def _quick_customer_reply(message: str, customer_id: str, desk, context: dict | 
         return {'reply': 'Kya aap support ticket kholna chahte hain? Agar haan, apna masla bata dein.', 'sources': [], 'ticket': None}, 'ticket_clarification'
     if re.search(r'\b(?:where|kahan|kah|kha)\b', question, re.IGNORECASE) and re.search(r'\b(?:my|mera|meri)\b', question, re.IGNORECASE) and re.search(r'\b(?:product|prodect|prodecut|item)\b', question, re.IGNORECASE) and not re.search(r'\bQB[- ]?\d{4}\b', question, re.IGNORECASE):
         return {'reply': 'Kaunsa product ya order ID? Is demo mein kisi product ki live location nahi milti. Order ID dein to us ka verified status check kar sakta hoon.', 'sources': [], 'ticket': None}, 'product_location_clarification'
-    if has_order and re.search(r'\b(?:how|kaise|kese|kaisay)\b', question, re.IGNORECASE) and re.search(r'\b(?:karna|kerna|kro|karo|order|place|buy)\b', question, re.IGNORECASE):
+    asking_how_to_order = bool(re.search(r'\b(?:how\s+(?:do|can)\s+i\s+(?:place\s+an?\s+)?order|how\s+to\s+(?:place\s+an?\s+)?order|order\s+(?:kaise|kese|kaisay)\s+(?:karna|kerna|kro|karo|karun|kru|karein)|(?:kaise|kese|kaisay)\s+order\s+(?:karna|kerna|kro|karo|karun|kru|karein))\b', question, re.IGNORECASE))
+    if asking_how_to_order:
         source = 'About QuickBasket › How ordering works'
         try:
             found = search.search('Choose your items, place the order and pay when it arrives') if search is not None else {'found': False}
