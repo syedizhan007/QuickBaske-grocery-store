@@ -1,7 +1,7 @@
 import json
 from types import SimpleNamespace
 from langchain_core.messages import AIMessage
-from copilot.customer_agent import CUSTOMER_TOOL_NAMES, build_customer_agent, chat_once, load_customers
+from copilot.customer_agent import CUSTOMER_TOOL_NAMES, _tool_facts, build_customer_agent, chat_once, load_customers
 from copilot.store import Store
 from tests.fakes import FakeChatModel
 
@@ -21,6 +21,34 @@ def build(tmp_path, replies, search=None):
 def test_A4_tool_names():
     assert set(CUSTOMER_TOOL_NAMES) == {'search_help','get_my_orders','get_order','find_products','check_refund','request_refund','create_ticket','check_my_tickets'}
     assert len(CUSTOMER_TOOL_NAMES) == 8
+
+
+def test_social_turns_do_not_repeat_the_same_canned_reply(tmp_path):
+    agent, _ = build(tmp_path, ['Hello', 'I am fine', 'Thanks'])
+    replies = [chat_once(agent, 'C-105', 'social', text)['reply'] for text in ('hi', 'How are you?', 'thanks')]
+    assert len(set(replies)) == 3
+    assert replies[0].startswith('Hi!')
+    assert 'doing well' in replies[1]
+    assert 'welcome' in replies[2]
+
+
+def test_roman_urdu_social_turn_with_greeting(tmp_path):
+    agent, _ = build(tmp_path, ['unverified model reply'])
+    reply = chat_once(agent, 'C-105', 'social-urdu', 'hi kese ho')['reply']
+    assert 'Main theek hoon' in reply
+
+
+def test_nonfactual_conversation_keeps_model_reply(tmp_path):
+    agent, _ = build(tmp_path, ['Ji, main aapki baat samajh raha hoon.'])
+    result = chat_once(agent, 'C-105', 'conversation', 'Meri baat samjho')
+    assert result['reply'] == 'Ji, main aapki baat samajh raha hoon.'
+    assert 'Please ask about a QuickBasket order' not in result['reply']
+
+
+def test_ticket_status_is_explained_as_customer_reply():
+    reply = _tool_facts('check_my_tickets', [{'ticket_id': 'T-0001', 'status': 'open', 'summary': 'I want to talk to a real person.', 'staff_reply': None}])
+    assert 'Your ticket T-0001 is open.' in reply
+    assert 'Request:' in reply and 'Waiting for a staff reply.' in reply
 
 
 def test_A3_A7_ownership(tmp_path):
@@ -255,6 +283,31 @@ def test_A5_order_reply_uses_order_tool_facts(tmp_path):
     result=chat_once(a, 'C-105', 'c', 'Where is QB-1005?')
     assert 'QB-1005' in result['reply'] and 'out for delivery' in result['reply'].lower()
     assert 'refund is approved' not in result['reply'].lower() and 'delivery is free' not in result['reply'].lower()
+
+
+def test_verified_order_can_use_model_wording(tmp_path):
+    a, _ = build(tmp_path, [call('get_order', {'order_id': 'QB-1005'}), 'Is demo account ka sample order QB-1005 out for delivery hai.'])
+    result = chat_once(a, 'C-105', 'c', 'Mera order QB-1005 kahan hai?')
+    assert result['reply'] == 'Is demo account ka sample order QB-1005 out for delivery hai.'
+
+
+def test_verified_order_wording_keeps_demo_disclosure(tmp_path):
+    a, _ = build(tmp_path, [call('get_order', {'order_id': 'QB-1005'}), 'Your order QB-1005 is out for delivery.'])
+    reply = chat_once(a, 'C-105', 'c', 'Where is QB-1005?')['reply']
+    assert 'sample data' in reply and 'sample order QB-1005' in reply
+    assert 'Your order' not in reply
+
+
+def test_roman_urdu_order_status_can_be_grounded(tmp_path):
+    a, _ = build(tmp_path, [call('get_order', {'order_id': 'QB-1005'}), 'Sample order QB-1005 delivery ke liye nikal chuka hai.'])
+    reply = chat_once(a, 'C-105', 'c', 'Mera order QB-1005 kahan hai?')['reply']
+    assert reply == 'Sample order QB-1005 delivery ke liye nikal chuka hai.'
+
+
+def test_roman_urdu_order_fallback_uses_verified_status(tmp_path):
+    a, _ = build(tmp_path, [call('get_order', {'order_id': 'QB-1005'}), 'Done.'])
+    reply = chat_once(a, 'C-105', 'c', 'Mera order QB-1005 kahan hai?')['reply']
+    assert reply == 'Is demo account ka sample order QB-1005 out for delivery mark hai.'
 
 
 def test_A6_model_draft_is_not_kept_in_future_history(tmp_path):
