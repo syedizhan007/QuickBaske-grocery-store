@@ -298,6 +298,15 @@ def test_verified_order_wording_keeps_demo_disclosure(tmp_path):
     assert 'Your order' not in reply
 
 
+def test_verified_order_gets_safe_natural_rewrite_when_agent_draft_is_poor(tmp_path):
+    agent_model = FakeChatModel(replies=[call('get_order', {'order_id': 'QB-1005'}), 'Done.'])
+    composer = FakeChatModel(replies=['Demo account ka sample order QB-1005 out for delivery hai.'])
+    agent = build_customer_agent(agent_model, Store(), None, SimpleNamespace(search=lambda _: None), load_customers(), log_path=tmp_path/'events.jsonl', reply_model=composer)
+    result = chat_once(agent, 'C-105', 'c', 'Mera order QB-1005 kahan hai?')
+    assert result['reply'] == 'Demo account ka sample order QB-1005 out for delivery hai.'
+    assert len(composer.received_messages) == 1
+
+
 def test_A6_model_draft_is_not_kept_in_future_history(tmp_path):
     a, model=build(tmp_path,[call('get_my_orders',{}),'Delivery is free for all.','Hello again.'])
     first=chat_once(a,'C-105','c','Show my orders')

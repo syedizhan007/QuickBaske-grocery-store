@@ -8,7 +8,7 @@ from time import perf_counter
 from threading import Lock
 
 from langchain.agents import create_agent
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain.tools import ToolRuntime
 from langgraph.checkpoint.memory import InMemorySaver
@@ -224,7 +224,7 @@ def check_login(customers, customer_id, last4):
     return re.sub(r'\D', '', customer['phone'])[-4:] == last4
 
 
-def build_customer_agent(model, store, desk, search, customers, checkpointer=None, log_path='logs/copilot.jsonl'):
+def build_customer_agent(model, store, desk, search, customers, checkpointer=None, log_path='logs/copilot.jsonl', reply_model=None):
     def owns(runtime, order_id):
         customer = customers.get(runtime.context.customer_id, {})
         return normalize_order_id(order_id) in customer.get('order_ids', [])
@@ -331,6 +331,7 @@ def build_customer_agent(model, store, desk, search, customers, checkpointer=Non
     agent.quickbasket_guardrails = guardrails
     agent.quickbasket_desk = desk
     agent.quickbasket_customers = customers
+    agent.quickbasket_reply_model = reply_model
     return agent
 
 
@@ -399,7 +400,18 @@ def chat_once(agent, customer_id, chat_id, message, *, precreated_ticket=None):
     if help_excerpts:
         reply = '\n\n'.join(facts + help_excerpts)
     elif facts:
-        grounded = _grounded_order_reply(reply, facts) if factual_tools.issubset({'get_order', 'get_my_orders'}) else None
+        order_only = factual_tools.issubset({'get_order', 'get_my_orders'})
+        grounded = _grounded_order_reply(reply, facts) if order_only else None
+        if not grounded and order_only and agent.quickbasket_reply_model is not None:
+            try:
+                verified = '\n'.join(facts)
+                composed = agent.quickbasket_reply_model.invoke([
+                    SystemMessage(content='Rewrite the verified demo order facts as one short, friendly customer support answer in the same language as the user. Say clearly this is sample data. Use only these facts. Do not add delivery predictions, policies, refunds, tickets, or other orders.'),
+                    HumanMessage(content=f'Customer question: {message}\nVerified sample order facts:\n{verified}'),
+                ])
+                grounded = _grounded_order_reply(str(composed.text), facts)
+            except Exception:
+                grounded = None
         reply = grounded or '\n\n'.join(facts)
     elif searched and not forced_reply:
         reply = 'Sorry, that information was not found. Please contact support to request a ticket.'

@@ -202,7 +202,7 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
         client = get_vector_client(force_disable_check_same_thread=True)
         search = _LockedSearch(HelpSearch(client, get_embeddings(), collection=os.getenv('QDRANT_COLLECTION', 'quickbasket_help'), min_score=float(os.getenv('MIN_SCORE', '0.6'))))
         app.state.vector_client = client
-    app.state.agent = build_customer_agent(model_obj, app.state.store, app.state.desk, search, app.state.customers, log_path=log_path)
+    app.state.agent = build_customer_agent(model_obj, app.state.store, app.state.desk, search, app.state.customers, log_path=log_path, reply_model=model_obj if model is None else None)
 
     def authenticate(authorization: str | None = Header(default=None)):
         prefix = 'Bearer '
