@@ -128,6 +128,38 @@ def test_demo_name_order_owner_and_vague_product_questions(tmp_path):
     assert 'Kis product' in replies[2] and 'No products found' not in replies[2]
 
 
+def test_reported_mixed_ticket_order_and_product_dialogue(tmp_path):
+    c = TestClient(create_app(model=FakeChatModel(replies=[]), store=Store(), desk=SimpleNamespace(for_customer=lambda _: []), search=SimpleNamespace(search=lambda _: {'found': False, 'results': [], 'error': None}), customers=load_customers(), log_path=tmp_path/'events.jsonl'))
+    c.app.state.agent = None
+    headers = {'Authorization': 'Bearer ' + login(c, 'C-101', '4567').json()['token']}
+    questions = ('mere ko aj ticket or order kerna hai kerdo gy', 'where is my prodect', 'i buy ticket for you')
+    replies = [c.post('/api/chat', headers=headers, json={'chat_id': 'mixed', 'message': question}).json() for question in questions]
+    assert 'ticket' in replies[0]['reply'].lower() and 'order' in replies[0]['reply'].lower()
+    assert 'masla' in replies[0]['reply'].lower() and 'naya order' in replies[0]['reply'].lower()
+    assert 'product' in replies[1]['reply'].lower() and 'order ID' in replies[1]['reply']
+    assert 'QB-1001' not in replies[1]['reply']
+    assert 'support ticket' in replies[2]['reply'].lower() and replies[2]['ticket'] is None
+
+
+def test_ordering_instructions_use_relevant_help_section(tmp_path):
+    seen = []
+    def search(query):
+        seen.append(query)
+        return {'found': True, 'results': [
+            {'text': 'QuickBasket is an online grocery store.', 'source': 'About QuickBasket › Who we are', 'file': '01-about-quickbasket.md', 'score': 0.9},
+            {'text': "Choose your items, place the order and pay when it arrives. You can follow your order's status in the chat or the app.", 'source': 'About QuickBasket › How ordering works', 'file': '01-about-quickbasket.md', 'score': 0.8},
+        ], 'error': None}
+    c = TestClient(create_app(model=FakeChatModel(replies=[]), store=Store(), desk=SimpleNamespace(for_customer=lambda _: []), search=SimpleNamespace(search=search), customers=load_customers(), log_path=tmp_path/'events.jsonl'))
+    c.app.state.agent = None
+    headers = {'Authorization': 'Bearer ' + login(c, 'C-101', '4567').json()['token']}
+    for question in ('order kese kerna hai', 'bhai order kese kro mee ye batao na'):
+        result = c.post('/api/chat', headers=headers, json={'chat_id': 'how', 'message': question}).json()
+        assert 'items' in result['reply'].lower() and 'pay' in result['reply'].lower()
+        assert result['sources'] == ['About QuickBasket › How ordering works']
+        assert 'online grocery and home store' not in result['reply']
+    assert len(seen) == 2
+
+
 def test_A10_cors(tmp_path):
     c=client(tmp_path)
     a=c.options('/api/chat', headers={'Origin':'http://localhost:3000','Access-Control-Request-Method':'POST'})
