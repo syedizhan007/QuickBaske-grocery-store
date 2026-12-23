@@ -108,8 +108,6 @@ def _grounded_order_reply(draft, facts):
     mentioned_ids = set(re.findall(r'\bqb-\d{4}\b', candidate, re.IGNORECASE))
     if not ids or not mentioned_ids or not mentioned_ids.issubset(ids):
         return None
-    if not any(term in candidate for term in ('sample', 'demo')):
-        return None
     for amount in re.findall(r'\b(?:rs\.?\s*)?\d[\d,]*\b', draft, re.IGNORECASE):
         if amount.casefold() not in verified:
             return None
@@ -118,6 +116,9 @@ def _grounded_order_reply(draft, facts):
         return None
     if not any(status in candidate for status in ('delivered', 'out for delivery', 'processing', 'cancelled', 'pending')):
         return None
+    if not any(term in candidate for term in ('sample', 'demo')):
+        draft = re.sub(r'\b(?:your|aapka|aapki)\s+order\b', 'sample order', draft, flags=re.IGNORECASE)
+        draft = 'Demo account ka sample data: ' + draft
     return draft
 
 

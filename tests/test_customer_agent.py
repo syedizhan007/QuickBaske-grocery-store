@@ -291,6 +291,13 @@ def test_verified_order_can_use_model_wording(tmp_path):
     assert result['reply'] == 'Is demo account ka sample order QB-1005 out for delivery hai.'
 
 
+def test_verified_order_wording_keeps_demo_disclosure(tmp_path):
+    a, _ = build(tmp_path, [call('get_order', {'order_id': 'QB-1005'}), 'Your order QB-1005 is out for delivery.'])
+    reply = chat_once(a, 'C-105', 'c', 'Where is QB-1005?')['reply']
+    assert 'sample data' in reply and 'sample order QB-1005' in reply
+    assert 'Your order' not in reply
+
+
 def test_A6_model_draft_is_not_kept_in_future_history(tmp_path):
     a, model=build(tmp_path,[call('get_my_orders',{}),'Delivery is free for all.','Hello again.'])
     first=chat_once(a,'C-105','c','Show my orders')
