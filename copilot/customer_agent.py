@@ -8,7 +8,7 @@ from time import perf_counter
 from threading import Lock
 
 from langchain.agents import create_agent
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain.tools import ToolRuntime
 from langgraph.checkpoint.memory import InMemorySaver
@@ -131,6 +131,25 @@ def _grounded_order_reply(draft, facts):
     return draft
 
 
+def _verified_order_fallback(message, orders):
+    """Readable answer from scoped tool data when the model draft is ungrounded."""
+    roman = bool(re.search(r'\b(?:mera|meri|kahan|kah|kha|kya|hai|hain|batao|dikhao)\b', message, re.IGNORECASE))
+    if not orders:
+        return 'Is demo account se koi sample order linked nahi hai.' if roman else 'No sample orders are linked to this demo account.'
+    lines = []
+    for order in orders:
+        status = order['status'].replace('_', ' ')
+        if roman:
+            line = f"Is demo account ka sample order {order['order_id']} {status} mark hai."
+        else:
+            line = f"Sample order {order['order_id']} is {status}."
+        if order.get('items') and re.search(r'\b(?:items?|products?|cheez|naam|inside|contains|what)\b', message, re.IGNORECASE):
+            items = ', '.join(f"{item['qty']} × {item['name']}" for item in order['items'])
+            line += f' Items: {items}.'
+        lines.append(line)
+    return '\n'.join(lines)
+
+
 @dataclass
 class CustomerContext:
     customer_id: str
@@ -233,7 +252,7 @@ def check_login(customers, customer_id, last4):
     return re.sub(r'\D', '', customer['phone'])[-4:] == last4
 
 
-def build_customer_agent(model, store, desk, search, customers, checkpointer=None, log_path='logs/copilot.jsonl', reply_model=None):
+def build_customer_agent(model, store, desk, search, customers, checkpointer=None, log_path='logs/copilot.jsonl'):
     def owns(runtime, order_id):
         customer = customers.get(runtime.context.customer_id, {})
         return normalize_order_id(order_id) in customer.get('order_ids', [])
@@ -340,7 +359,6 @@ def build_customer_agent(model, store, desk, search, customers, checkpointer=Non
     agent.quickbasket_guardrails = guardrails
     agent.quickbasket_desk = desk
     agent.quickbasket_customers = customers
-    agent.quickbasket_reply_model = reply_model
     return agent
 
 
@@ -359,6 +377,7 @@ def chat_once(agent, customer_id, chat_id, message, *, precreated_ticket=None):
     escalation_reason = None
     facts = []
     factual_tools = set()
+    order_rows = []
     confirmed_refunds = []
     help_excerpts = []
     searched = False
@@ -404,6 +423,10 @@ def chat_once(agent, customer_id, chat_id, message, *, precreated_ticket=None):
         if fact:
             facts.append(fact)
             factual_tools.add(msg.name)
+            if msg.name == 'get_order' and isinstance(value, dict):
+                order_rows.append(value)
+            elif msg.name == 'get_my_orders' and isinstance(value, list):
+                order_rows.extend(value)
             if msg.name == 'request_refund' and value.get('result') == 'paid':
                 confirmed_refunds.append(fact)
     if help_excerpts:
@@ -411,17 +434,7 @@ def chat_once(agent, customer_id, chat_id, message, *, precreated_ticket=None):
     elif facts:
         order_only = factual_tools.issubset({'get_order', 'get_my_orders'})
         grounded = _grounded_order_reply(reply, facts) if order_only else None
-        if not grounded and order_only and agent.quickbasket_reply_model is not None:
-            try:
-                verified = '\n'.join(facts)
-                composed = agent.quickbasket_reply_model.invoke([
-                    SystemMessage(content='Rewrite the verified demo order facts as one short, friendly customer support answer in the same language as the user. Say clearly this is sample data. Use only these facts. Do not add delivery predictions, policies, refunds, tickets, or other orders.'),
-                    HumanMessage(content=f'Customer question: {message}\nVerified sample order facts:\n{verified}'),
-                ])
-                grounded = _grounded_order_reply(str(composed.text), facts)
-            except Exception:
-                grounded = None
-        reply = grounded or '\n\n'.join(facts)
+        reply = grounded or (_verified_order_fallback(message, order_rows) if order_only else '\n\n'.join(facts))
     elif searched and not forced_reply:
         reply = 'Sorry, that information was not found. Please contact support to request a ticket.'
     elif ticket and not forced_reply:
