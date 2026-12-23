@@ -94,7 +94,7 @@ def test_full_order_conversation_uses_authenticated_demo_data(tmp_path):
     c = TestClient(create_app(model=FakeChatModel(replies=[]), store=Store(), desk=SimpleNamespace(for_customer=lambda _: []), search=SimpleNamespace(search=lambda _: {'found': False, 'results': [], 'error': None}), customers=load_customers(), log_path=tmp_path/'events.jsonl'))
     c.app.state.agent = None
     headers = {'Authorization': 'Bearer ' + login(c, 'C-101', '4567').json()['token']}
-    questions = ('hi', 'kese ho tum', 'hi kese ho', 'mera order kha hai', 'acha prodecut ka naam kya hai', 'mera products ka naam jo mene order kiya tha', 'ye mera order nii hai ye kisi or kha hai', 'ok database se dekho mera order kon sa hai', 'mera order to banao id C-101')
+    questions = ('hi', 'kese ho tum', 'hi kese ho', 'mera order kah hai', 'acha prodecut ka naam kya hai', 'mera products ka naam jo mene order kiya tha', 'ye mera order nii hai ye kisi or kha hai', 'ok database se dekho mera order kon sa hai', 'mera order to banao id C-101')
     replies = [c.post('/api/chat', headers=headers, json={'chat_id': 'full-order-chat', 'message': question}).json()['reply'] for question in questions]
     assert 'Main theek hoon' in replies[1]
     assert 'sample order QB-1001' in replies[3]
@@ -104,6 +104,17 @@ def test_full_order_conversation_uses_authenticated_demo_data(tmp_path):
     assert 'QB-1001' in replies[7] and 'real customer purchases' in replies[7]
     assert 'customer ID' in replies[8] and 'naya order create nahi hota' in replies[8]
     assert all('Please ask about' not in reply for reply in replies)
+
+
+def test_quick_reply_is_remembered_by_next_model_turn(tmp_path):
+    model = FakeChatModel(replies=['Ji, main aapki baat samajh raha hoon.'])
+    c = TestClient(create_app(model=model, store=Store(), desk=SimpleNamespace(for_customer=lambda _: []), search=SimpleNamespace(search=lambda _: {'found': False, 'results': [], 'error': None}), customers=load_customers(), log_path=tmp_path/'events.jsonl'))
+    headers = {'Authorization': 'Bearer ' + login(c, 'C-101', '4567').json()['token']}
+    first = c.post('/api/chat', headers=headers, json={'chat_id': 'memory', 'message': 'mera order kah hai'}).json()
+    second = c.post('/api/chat', headers=headers, json={'chat_id': 'memory', 'message': 'Meri baat samjho'}).json()
+    assert 'sample order QB-1001' in first['reply']
+    assert second['reply'] == 'Ji, main aapki baat samajh raha hoon.'
+    assert 'sample order QB-1001' in repr(model.received_messages[0])
 
 
 def test_A10_cors(tmp_path):

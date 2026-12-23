@@ -36,7 +36,13 @@ def test_roman_urdu_social_turn_with_greeting(tmp_path):
     agent, _ = build(tmp_path, ['unverified model reply'])
     reply = chat_once(agent, 'C-105', 'social-urdu', 'hi kese ho')['reply']
     assert 'Main theek hoon' in reply
-    assert 'Please ask about a QuickBasket order' not in reply
+
+
+def test_nonfactual_conversation_keeps_model_reply(tmp_path):
+    agent, _ = build(tmp_path, ['Ji, main aapki baat samajh raha hoon.'])
+    result = chat_once(agent, 'C-105', 'conversation', 'Meri baat samjho')
+    assert result['reply'] == 'Ji, main aapki baat samajh raha hoon.'
+    assert 'Please ask about a QuickBasket order' not in result['reply']
 
 
 def test_ticket_status_is_explained_as_customer_reply():
@@ -277,6 +283,12 @@ def test_A5_order_reply_uses_order_tool_facts(tmp_path):
     result=chat_once(a, 'C-105', 'c', 'Where is QB-1005?')
     assert 'QB-1005' in result['reply'] and 'out for delivery' in result['reply'].lower()
     assert 'refund is approved' not in result['reply'].lower() and 'delivery is free' not in result['reply'].lower()
+
+
+def test_verified_order_can_use_model_wording(tmp_path):
+    a, _ = build(tmp_path, [call('get_order', {'order_id': 'QB-1005'}), 'Is demo account ka sample order QB-1005 out for delivery hai.'])
+    result = chat_once(a, 'C-105', 'c', 'Mera order QB-1005 kahan hai?')
+    assert result['reply'] == 'Is demo account ka sample order QB-1005 out for delivery hai.'
 
 
 def test_A6_model_draft_is_not_kept_in_future_history(tmp_path):

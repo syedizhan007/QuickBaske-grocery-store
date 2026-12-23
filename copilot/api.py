@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from copilot.config import get_embeddings, get_model, get_vector_client
-from copilot.customer_agent import _social_reply, build_customer_agent, chat_once, check_login, load_customers
+from copilot.customer_agent import _social_reply, build_customer_agent, chat_once, check_login, load_customers, remember_verified_turn
 from copilot.knowledge import HelpSearch
 from copilot.logs import log_event
 from copilot.store import Store
@@ -139,7 +139,7 @@ def _quick_customer_reply(message: str, customer_id: str, desk, context: dict | 
             return {'reply': _order_items_reply(customer_id, customers, store, order_id), 'sources': [], 'ticket': None}, 'order_items'
         if re.search(r'\border\b', question, re.IGNORECASE) and re.search(r'\b(?:database|record|kon\s+sa|kaun\s+sa|which|list|dikhao|dekho)\b', question, re.IGNORECASE) and re.search(r'\b(?:mera|meri|my)\b', question, re.IGNORECASE):
             return {'reply': _order_list_reply(customer_id, customers, store), 'sources': [], 'ticket': None}, 'order_list'
-    if customers is not None and store is not None and roman and re.search(r'\b(?:mera|meri)\b', question, re.IGNORECASE) and re.search(r'\border\b', question, re.IGNORECASE) and re.search(r'\b(?:kha|kahan|status)\b', question, re.IGNORECASE) and not re.search(r'\bQB[- ]?\d{4}\b', question, re.IGNORECASE):
+    if customers is not None and store is not None and roman and re.search(r'\b(?:mera|meri)\b', question, re.IGNORECASE) and re.search(r'\border\b', question, re.IGNORECASE) and re.search(r'\b(?:kah|kha|kahan|status)\b', question, re.IGNORECASE) and not re.search(r'\bQB[- ]?\d{4}\b', question, re.IGNORECASE):
         reply, order_id = _sample_order_reply(customer_id, customers, store)
         context['last_order_id'] = order_id
         return {'reply': reply, 'sources': [], 'ticket': None}, 'order'
@@ -276,6 +276,8 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
             matched = ({'reply': social, 'sources': [], 'ticket': None}, 'social') if social else _quick_customer_reply(message, customer_id, app.state.desk, conversation, app.state.customers, app.state.store)
             quick, kind = matched if matched is not None else (None, None)
             if quick is not None:
+                if app.state.agent is not None:
+                    remember_verified_turn(app.state.agent, customer_id, body.chat_id, message, quick['reply'])
                 log_event(log_path, 'message_in', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=message)
                 log_event(log_path, 'message_out', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=quick['reply'])
                 conversation['last_kind'] = kind
