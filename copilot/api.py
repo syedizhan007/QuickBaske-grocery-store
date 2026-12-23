@@ -124,6 +124,15 @@ def _quick_customer_reply(message: str, customer_id: str, desk, context: dict | 
     if re.search(r'\b(?:ye|yeh|wo|woh|this|that)\b', question, re.IGNORECASE) and re.search(r'\b(?:mera|my)\b', question, re.IGNORECASE) and re.search(r'\border\b', question, re.IGNORECASE) and re.search(r'\b(?:nahi|nahin|nii|not)\b', question, re.IGNORECASE):
         context['order_disputed'] = True
         return {'reply': 'Maaf kijiye, maine is demo account se linked sample order dikhaya tha. Agar yeh aapka order nahi hai, sahi customer ID se login karein ya apna order ID bata dein. Is demo mein real purchases nahi hain.', 'sources': [], 'ticket': None}, 'order_correction'
+    if customers is not None and re.search(r'\b(?:my|mera|meri)\b', question, re.IGNORECASE) and re.search(r'\bname+\b|\bnaam\b', question, re.IGNORECASE) and not re.search(r'\b(?:product|item|order)\b', question, re.IGNORECASE):
+        name = customers.get(customer_id, {}).get('name')
+        if name:
+            return {'reply': f'Is demo login {customer_id} par naam {name} saved hai. Yeh sample account ka naam hai, aap ki real identity verify nahi karta.', 'sources': [], 'ticket': None}, 'account_name'
+    if customers is not None and re.search(r'\border\b', question, re.IGNORECASE) and re.search(r'\b(?:kis\s+ka|kiska|whose|owner)\b', question, re.IGNORECASE):
+        name = customers.get(customer_id, {}).get('name', 'unknown')
+        return {'reply': f'Is demo login {customer_id} ka sample order {", ".join(customers.get(customer_id, {}).get("order_ids", [])) or "koi nahi"} {name} naam ke sample account se linked hai. Yeh real purchase ya aap ki identity ka saboot nahi hai.', 'sources': [], 'ticket': None}, 'order_owner'
+    if re.fullmatch(r'products?', question, re.IGNORECASE):
+        return {'reply': 'Kis product ke baare mein pooch rahe hain? Product ka naam batayein, ya poochhein “mere sample order mein kya items hain?”', 'sources': [], 'ticket': None}, 'product_clarification'
     if re.search(r'\btickets?\b', question, re.IGNORECASE) and re.search(r'\b(?:kab|time|kitni\s+der|how\s+long|when)\b', question, re.IGNORECASE):
         return {'reply': _ticket_eta_reply(desk.for_customer(customer_id), roman), 'sources': [], 'ticket': None}, 'ticket_eta'
     if re.search(r'\btickets?\b', question, re.IGNORECASE) and re.search(r'\b(?:status|where|kahan|batao|dikhao|show)\b', question, re.IGNORECASE):

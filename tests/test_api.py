@@ -117,6 +117,17 @@ def test_quick_reply_is_remembered_by_next_model_turn(tmp_path):
     assert 'sample order QB-1001' in repr(model.received_messages[0])
 
 
+def test_demo_name_order_owner_and_vague_product_questions(tmp_path):
+    c = TestClient(create_app(model=FakeChatModel(replies=[]), store=Store(), desk=SimpleNamespace(for_customer=lambda _: []), search=SimpleNamespace(search=lambda _: {'found': False, 'results': [], 'error': None}), customers=load_customers(), log_path=tmp_path/'events.jsonl'))
+    c.app.state.agent = None
+    headers = {'Authorization': 'Bearer ' + login(c, 'C-101', '4567').json()['token']}
+    questions = ('my nameeeeeeeeeeee', 'simpel order kis ka hai', ' product ')
+    replies = [c.post('/api/chat', headers=headers, json={'chat_id': 'sample', 'message': question}).json()['reply'] for question in questions]
+    assert 'Ayesha Siddiqui' in replies[0] and 'sample account' in replies[0]
+    assert 'QB-1001' in replies[1] and 'Ayesha Siddiqui' in replies[1] and 'real purchase' in replies[1]
+    assert 'Kis product' in replies[2] and 'No products found' not in replies[2]
+
+
 def test_A10_cors(tmp_path):
     c=client(tmp_path)
     a=c.options('/api/chat', headers={'Origin':'http://localhost:3000','Access-Control-Request-Method':'POST'})
