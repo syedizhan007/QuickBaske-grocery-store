@@ -81,6 +81,26 @@ def _sample_order_reply(customer_id: str, customers: dict, store) -> tuple[str, 
     return f"Is demo account ka sample order {order_id} {order['status'].replace('_', ' ')} mark hai. Live location available nahi hai. Agar yeh aapka order nahi, sahi customer ID se login karein.", order_id
 
 
+def _order_items_reply(customer_id: str, customers: dict, store, order_id: str | None) -> str:
+    owned = customers.get(customer_id, {}).get('order_ids', [])
+    if order_id not in owned:
+        return 'Kis order ki products pooch rahe hain? Apna order ID bata dein.'
+    order = store.get_order(order_id)
+    if not order:
+        return 'Is order ki products abhi nahi mil rahi hain.'
+    items = ', '.join(f"{item['qty']} × {item['name']}" for item in order['items'])
+    return f"Is demo account ke sample order {order_id} mein yeh products hain: {items}."
+
+
+def _order_list_reply(customer_id: str, customers: dict, store) -> str:
+    order_ids = customers.get(customer_id, {}).get('order_ids', [])
+    rows = [store.get_order(order_id) for order_id in order_ids]
+    details = ', '.join(f"{row['order_id']} ({row['status'].replace('_', ' ')})" for row in rows if row)
+    if not details:
+        return f'Demo account {customer_id} se koi sample order linked nahi hai.'
+    return f"Demo account {customer_id} se yeh sample order linked hai: {details}. Yeh real customer purchases ka database nahi hai. Agar yeh aapka order nahi, sahi customer ID se login karein."
+
+
 def _quick_customer_reply(message: str, customer_id: str, desk, context: dict | None = None, customers: dict | None = None, store=None) -> tuple[dict, str] | None:
     """Keep common account and policy answers independent of model tool choices."""
     if context is None:
@@ -99,12 +119,26 @@ def _quick_customer_reply(message: str, customer_id: str, desk, context: dict | 
             reply, _ = _sample_order_reply(customer_id, customers, store)
             return {'reply': reply, 'sources': [], 'ticket': None}, kind
         return {'reply': 'Ji, main Roman Urdu mein jawab doon ga. Apna sawal bata dein.', 'sources': [], 'ticket': None}, 'language'
+    if customers is not None and re.search(r'\b(?:order|purchase)\b', question, re.IGNORECASE) and re.search(r'\b(?:banao|bana\s+do|create|place)\b', question, re.IGNORECASE):
+        return {'reply': f'{customer_id} aap ka demo customer ID hai; order ID QB-1001 jaisi hoti hai. Is support chat se naya order create nahi hota.', 'sources': [], 'ticket': None}, 'order_creation'
     if re.search(r'\b(?:ye|yeh|wo|woh|this|that)\b', question, re.IGNORECASE) and re.search(r'\b(?:mera|my)\b', question, re.IGNORECASE) and re.search(r'\border\b', question, re.IGNORECASE) and re.search(r'\b(?:nahi|nahin|nii|not)\b', question, re.IGNORECASE):
+        context['order_disputed'] = True
         return {'reply': 'Maaf kijiye, maine is demo account se linked sample order dikhaya tha. Agar yeh aapka order nahi hai, sahi customer ID se login karein ya apna order ID bata dein. Is demo mein real purchases nahi hain.', 'sources': [], 'ticket': None}, 'order_correction'
     if re.search(r'\btickets?\b', question, re.IGNORECASE) and re.search(r'\b(?:kab|time|kitni\s+der|how\s+long|when)\b', question, re.IGNORECASE):
         return {'reply': _ticket_eta_reply(desk.for_customer(customer_id), roman), 'sources': [], 'ticket': None}, 'ticket_eta'
     if re.search(r'\btickets?\b', question, re.IGNORECASE) and re.search(r'\b(?:status|where|kahan|batao|dikhao|show)\b', question, re.IGNORECASE):
         return {'reply': _ticket_status_reply(desk.for_customer(customer_id), roman), 'sources': [], 'ticket': None}, 'ticket_status'
+    if customers is not None and store is not None:
+        item_words = re.search(r'\b(?:products?|prodecut|items?|cheez(?:ain|en)?)\b', question, re.IGNORECASE)
+        item_details = re.search(r'\b(?:naam|name|kya|what|mene|maine|ordered|order\s+kiya)\b', question, re.IGNORECASE)
+        if item_words and item_details and (context.get('last_order_id') or re.search(r'\b(?:mera|meri|mene|maine|my)\b', question, re.IGNORECASE) and re.search(r'\border\b', question, re.IGNORECASE)):
+            order_id = context.get('last_order_id')
+            if not order_id:
+                owned = customers.get(customer_id, {}).get('order_ids', [])
+                order_id = owned[0] if len(owned) == 1 else None
+            return {'reply': _order_items_reply(customer_id, customers, store, order_id), 'sources': [], 'ticket': None}, 'order_items'
+        if re.search(r'\border\b', question, re.IGNORECASE) and re.search(r'\b(?:database|record|kon\s+sa|kaun\s+sa|which|list|dikhao|dekho)\b', question, re.IGNORECASE) and re.search(r'\b(?:mera|meri|my)\b', question, re.IGNORECASE):
+            return {'reply': _order_list_reply(customer_id, customers, store), 'sources': [], 'ticket': None}, 'order_list'
     if customers is not None and store is not None and roman and re.search(r'\b(?:mera|meri)\b', question, re.IGNORECASE) and re.search(r'\border\b', question, re.IGNORECASE) and re.search(r'\b(?:kha|kahan|status)\b', question, re.IGNORECASE) and not re.search(r'\bQB[- ]?\d{4}\b', question, re.IGNORECASE):
         reply, order_id = _sample_order_reply(customer_id, customers, store)
         context['last_order_id'] = order_id

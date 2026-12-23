@@ -29,7 +29,7 @@ def _social_reply(message):
     """Answer small talk without asking a model to invent store facts."""
     text = re.sub(r'[^\w\s]', ' ', message.casefold())
     text = ' '.join(text.split())
-    if re.fullmatch(r'(?:(?:hi|hello|hey|salam|assalamualaikum|aoa|bhai)\s+)*(?:(?:kese|kaise|kaisay)\s+(?:ho|hain)|kya\s+haal\s+(?:hai|hain))', text):
+    if re.fullmatch(r'(?:(?:hi|hello|hey|salam|assalamualaikum|aoa|bhai)\s+)*(?:(?:kese|kaise|kaisay)\s+(?:ho|hain)(?:\s+(?:tum|aap|ap))?|kya\s+haal\s+(?:hai|hain)(?:\s+(?:tumhara|aapka))?)', text):
         return 'Main theek hoon, shukriya! Aap kaise hain? QuickBasket ke bare mein kuch poochna ho to bataiye.'
     if re.fullmatch(r'(?:(?:hi|hello|hey)\s+)*how\s+(?:are\s+you|r\s+u|are\s+you\s+doing)', text):
         return 'I am doing well, thanks for asking! How can I help you with QuickBasket?'
