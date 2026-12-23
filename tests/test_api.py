@@ -160,6 +160,17 @@ def test_ordering_instructions_use_relevant_help_section(tmp_path):
     assert len(seen) == 2
 
 
+def test_ordering_instructions_reject_unrelated_help_result(tmp_path):
+    search = SimpleNamespace(search=lambda _: {'found': True, 'results': [{'text': 'QuickBasket is an online grocery store.', 'source': 'About QuickBasket › Who we are', 'file': '01-about-quickbasket.md', 'score': 0.95}], 'error': None})
+    c = TestClient(create_app(model=FakeChatModel(replies=[]), store=Store(), desk=SimpleNamespace(for_customer=lambda _: []), search=search, customers=load_customers(), log_path=tmp_path/'events.jsonl'))
+    c.app.state.agent = None
+    headers = {'Authorization': 'Bearer ' + login(c, 'C-101', '4567').json()['token']}
+    result = c.post('/api/chat', headers=headers, json={'chat_id': 'ordering', 'message': 'How do I order?'}).json()
+    assert result['sources'] == []
+    assert 'could not verify' in result['reply']
+    assert result['ticket'] is None
+
+
 def test_A10_cors(tmp_path):
     c=client(tmp_path)
     a=c.options('/api/chat', headers={'Origin':'http://localhost:3000','Access-Control-Request-Method':'POST'})

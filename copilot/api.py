@@ -101,7 +101,7 @@ def _order_list_reply(customer_id: str, customers: dict, store) -> str:
     return f"Demo account {customer_id} se yeh sample order linked hai: {details}. Yeh real customer purchases ka database nahi hai. Agar yeh aapka order nahi, sahi customer ID se login karein."
 
 
-def _quick_customer_reply(message: str, customer_id: str, desk, context: dict | None = None, customers: dict | None = None, store=None) -> tuple[dict, str] | None:
+def _quick_customer_reply(message: str, customer_id: str, desk, context: dict | None = None, customers: dict | None = None, store=None, search=None) -> tuple[dict, str] | None:
     """Keep common account and policy answers independent of model tool choices."""
     if context is None:
         context = {}
@@ -109,6 +109,25 @@ def _quick_customer_reply(message: str, customer_id: str, desk, context: dict | 
     if len(question) > 100:
         return None
     roman = context.get('language') == 'roman' or _is_roman_urdu(question)
+    has_order = bool(re.search(r'\border\b', question, re.IGNORECASE))
+    has_ticket = bool(re.search(r'\btickets?\b', question, re.IGNORECASE))
+    if has_order and has_ticket and re.search(r'\b(?:karna|kerna|kardo|kerdo|create|make|want|chahiye|buy)\b', question, re.IGNORECASE):
+        return {'reply': 'Support ticket ke liye apna masla bata dein; phir team ko bhej sakte hain. Is support chat se naya order place nahi hota. Order dene ka tareeqa chahiye to bata dein.', 'sources': [], 'ticket': None}, 'mixed_request'
+    if has_ticket and re.search(r'\b(?:buy|purchase)\b', question, re.IGNORECASE):
+        return {'reply': 'Kya aap support ticket kholna chahte hain? Agar haan, apna masla bata dein.', 'sources': [], 'ticket': None}, 'ticket_clarification'
+    if re.search(r'\b(?:where|kahan|kah|kha)\b', question, re.IGNORECASE) and re.search(r'\b(?:my|mera|meri)\b', question, re.IGNORECASE) and re.search(r'\b(?:product|prodect|prodecut|item)\b', question, re.IGNORECASE) and not re.search(r'\bQB[- ]?\d{4}\b', question, re.IGNORECASE):
+        return {'reply': 'Kaunsa product ya order ID? Is demo mein kisi product ki live location nahi milti. Order ID dein to us ka verified status check kar sakta hoon.', 'sources': [], 'ticket': None}, 'product_location_clarification'
+    if has_order and re.search(r'\b(?:how|kaise|kese|kaisay)\b', question, re.IGNORECASE) and re.search(r'\b(?:karna|kerna|kro|karo|order|place|buy)\b', question, re.IGNORECASE):
+        source = 'About QuickBasket › How ordering works'
+        try:
+            found = search.search('Choose your items, place the order and pay when it arrives') if search is not None else {'found': False}
+        except Exception:
+            found = {'found': False, 'error': 'Help center unavailable.'}
+        row = next((row for row in found.get('results', []) if row.get('source') == source and row.get('file') == '01-about-quickbasket.md'), None) if found.get('found') else None
+        if row and all(text in row.get('text', '').casefold() for text in ('choose your items', 'place the order', 'pay when it arrives')):
+            reply = ('QuickBasket website ya app par items chunein, order place karein, aur delivery par payment karein. Order ka status chat ya app mein dekh sakte hain. Is demo support chat se naya order place nahi hota.' if roman else "Choose your items on the QuickBasket website or app, place the order, and pay when it arrives. You can follow its status in the chat or app. This demo support chat cannot place a new order.")
+            return {'reply': f'{reply}\n\nFrom: {source}', 'sources': [source], 'ticket': None}, 'ordering_help'
+        return {'reply': 'Maaf kijiye, ordering instructions abhi help center se verify nahi ho sakin. Support ticket chahiye to apna masla bata dein.' if roman else 'Sorry, I could not verify the ordering instructions from the help center. Tell me the issue if you need a support ticket.', 'sources': [], 'ticket': None}, 'help_unavailable'
     if re.search(r'\b(?:roman\s+urdu|urdu)\b', question, re.IGNORECASE) and re.search(r'\b(?:batao|btao|bolo|reply|answer|mein|me)\b', question, re.IGNORECASE):
         kind = context.get('last_kind')
         if kind == 'ticket_eta':
@@ -212,6 +231,7 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
         search = _LockedSearch(HelpSearch(client, get_embeddings(), collection=os.getenv('QDRANT_COLLECTION', 'quickbasket_help'), min_score=float(os.getenv('MIN_SCORE', '0.6'))))
         app.state.vector_client = client
     app.state.agent = build_customer_agent(model_obj, app.state.store, app.state.desk, search, app.state.customers, log_path=log_path)
+    app.state.search = search
 
     def authenticate(authorization: str | None = Header(default=None)):
         prefix = 'Bearer '
@@ -282,7 +302,7 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
             if _is_roman_urdu(message) or re.search(r'\broman\s+urdu\b', message, re.IGNORECASE):
                 conversation['language'] = 'roman'
             social = _social_reply(message)
-            matched = ({'reply': social, 'sources': [], 'ticket': None}, 'social') if social else _quick_customer_reply(message, customer_id, app.state.desk, conversation, app.state.customers, app.state.store)
+            matched = ({'reply': social, 'sources': [], 'ticket': None}, 'social') if social else _quick_customer_reply(message, customer_id, app.state.desk, conversation, app.state.customers, app.state.store, app.state.search)
             quick, kind = matched if matched is not None else (None, None)
             if quick is not None:
                 if app.state.agent is not None:
