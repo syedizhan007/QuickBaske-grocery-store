@@ -76,6 +76,20 @@ def test_roman_urdu_human_request_creates_ticket_without_model_call(tmp_path):
     desk.close()
 
 
+def test_roman_urdu_followups_keep_context_and_accept_order_correction(tmp_path):
+    rows = [{'ticket_id': 'T-0001', 'status': 'open', 'summary': 'Need a person.', 'staff_reply': None}]
+    c = TestClient(create_app(model=FakeChatModel(replies=[]), store=Store(), desk=SimpleNamespace(for_customer=lambda _: rows), search=SimpleNamespace(search=lambda _: {'found': False, 'results': [], 'error': None}), customers=load_customers(), log_path=tmp_path/'events.jsonl'))
+    c.app.state.agent = None
+    headers = {'Authorization': 'Bearer ' + login(c, 'C-101', '4567').json()['token']}
+    questions = ('hi kese ho', 'acha mera ticket kab tak mili ga time?', 'roman urdu me batao naaa', 'mera order kha hai', 'ye mera order nii hai')
+    replies = [c.post('/api/chat', headers=headers, json={'chat_id': 'same-chat', 'message': question}).json()['reply'] for question in questions]
+    assert 'Main theek hoon' in replies[0]
+    assert '24 ghante' in replies[1] and 'ticket' in replies[1]
+    assert '24 ghante' in replies[2] and 'Please ask' not in replies[2]
+    assert 'QB-1001' in replies[3] and 'sample order' in replies[3]
+    assert 'Maaf kijiye' in replies[4] and 'sahi customer ID' in replies[4]
+
+
 def test_A10_cors(tmp_path):
     c=client(tmp_path)
     a=c.options('/api/chat', headers={'Origin':'http://localhost:3000','Access-Control-Request-Method':'POST'})

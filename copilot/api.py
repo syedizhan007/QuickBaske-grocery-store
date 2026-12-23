@@ -47,15 +47,68 @@ def _help_section(filename: str, heading: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
-def _quick_customer_reply(message: str, customer_id: str, desk) -> dict | None:
+def _is_roman_urdu(message: str) -> bool:
+    return bool(re.search(r'\b(?:mera|meri|mujhe|aap|batao|btao|kese|kaise|kha|kahan|nahi|nahin|nii|acha|kab|tak|milega|mili|kitni|sakta|sakti)\b', message, re.IGNORECASE))
+
+
+def _ticket_status_reply(rows: list[dict], roman: bool) -> str:
+    if not rows:
+        return 'Aap ka abhi koi ticket nahi hai.' if roman else 'You have no tickets yet.'
+    if roman:
+        return '\n'.join(f"Aap ka ticket {row['ticket_id']} {row['status'].replace('_', ' ')} hai. Masla: {str(row.get('summary') or '').rstrip(' .')}. " + (f"Team ka jawab: {row['staff_reply']}" if row.get('staff_reply') else 'Team ke jawab ka intezar hai.') for row in rows)
+    return '\n'.join(f"Your ticket {row['ticket_id']} is {row['status'].replace('_', ' ')}. Request: {str(row.get('summary') or '').rstrip(' .')}. " + (f"Staff reply: {row['staff_reply']}" if row.get('staff_reply') else 'Waiting for a staff reply.') for row in rows)
+
+
+def _ticket_eta_reply(rows: list[dict], roman: bool) -> str:
+    open_rows = [row for row in rows if row['status'] not in {'resolved', 'closed'}]
+    if not open_rows:
+        return 'Aap ka koi open ticket nahi hai.' if roman else 'You have no open tickets.'
+    if roman:
+        return f"Aap ke {len(open_rows)} open ticket{'s' if len(open_rows) != 1 else ''} hain. Hamari team har ticket par 24 ghante ke andar jawab deti hai. Kisi khaas ticket ka status chahiye to us ka number bata dein."
+    return f"You have {len(open_rows)} open ticket{'s' if len(open_rows) != 1 else ''}. Our team replies to each ticket within 24 hours. Share a ticket number if you want its status."
+
+
+def _sample_order_reply(customer_id: str, customers: dict, store) -> tuple[str, str | None]:
+    order_ids = customers.get(customer_id, {}).get('order_ids', [])
+    if not order_ids:
+        return 'Is demo account ke saath koi sample order linked nahi hai. Apna order ID bata dein.', None
+    if len(order_ids) > 1:
+        return 'Is demo account ke sample orders: ' + ', '.join(order_ids) + '. Kis order ka status chahiye?', None
+    order_id = order_ids[0]
+    order = store.get_order(order_id)
+    if not order:
+        return 'Order ki maloomat abhi nahi mil rahi. Apna order ID bata dein.', None
+    return f"Is demo account ka sample order {order_id} {order['status'].replace('_', ' ')} mark hai. Live location available nahi hai. Agar yeh aapka order nahi, sahi customer ID se login karein.", order_id
+
+
+def _quick_customer_reply(message: str, customer_id: str, desk, context: dict | None = None, customers: dict | None = None, store=None) -> tuple[dict, str] | None:
     """Keep common account and policy answers independent of model tool choices."""
+    if context is None:
+        context = {}
     question = message.strip(' \t\r\n"“”‘’')
     if len(question) > 100:
         return None
+    roman = context.get('language') == 'roman' or _is_roman_urdu(question)
+    if re.search(r'\b(?:roman\s+urdu|urdu)\b', question, re.IGNORECASE) and re.search(r'\b(?:batao|btao|bolo|reply|answer|mein|me)\b', question, re.IGNORECASE):
+        kind = context.get('last_kind')
+        if kind == 'ticket_eta':
+            return {'reply': _ticket_eta_reply(desk.for_customer(customer_id), True), 'sources': [], 'ticket': None}, kind
+        if kind == 'ticket_status':
+            return {'reply': _ticket_status_reply(desk.for_customer(customer_id), True), 'sources': [], 'ticket': None}, kind
+        if kind == 'order' and customers is not None and store is not None:
+            reply, _ = _sample_order_reply(customer_id, customers, store)
+            return {'reply': reply, 'sources': [], 'ticket': None}, kind
+        return {'reply': 'Ji, main Roman Urdu mein jawab doon ga. Apna sawal bata dein.', 'sources': [], 'ticket': None}, 'language'
+    if re.search(r'\b(?:ye|yeh|wo|woh|this|that)\b', question, re.IGNORECASE) and re.search(r'\b(?:mera|my)\b', question, re.IGNORECASE) and re.search(r'\border\b', question, re.IGNORECASE) and re.search(r'\b(?:nahi|nahin|nii|not)\b', question, re.IGNORECASE):
+        return {'reply': 'Maaf kijiye, maine is demo account se linked sample order dikhaya tha. Agar yeh aapka order nahi hai, sahi customer ID se login karein ya apna order ID bata dein. Is demo mein real purchases nahi hain.', 'sources': [], 'ticket': None}, 'order_correction'
+    if re.search(r'\btickets?\b', question, re.IGNORECASE) and re.search(r'\b(?:kab|time|kitni\s+der|how\s+long|when)\b', question, re.IGNORECASE):
+        return {'reply': _ticket_eta_reply(desk.for_customer(customer_id), roman), 'sources': [], 'ticket': None}, 'ticket_eta'
     if re.search(r'\btickets?\b', question, re.IGNORECASE) and re.search(r'\b(?:status|where|kahan|batao|dikhao|show)\b', question, re.IGNORECASE):
-        tickets = desk.for_customer(customer_id)
-        lines = [f"Your ticket {row['ticket_id']} is {row['status'].replace('_', ' ')}. Request: {str(row.get('summary') or '').rstrip(' .')}. " + (f"Staff reply: {row['staff_reply']}" if row.get('staff_reply') else 'Waiting for a staff reply.') for row in tickets]
-        return {'reply': '\n'.join(lines) if lines else 'You have no tickets yet.', 'sources': [], 'ticket': None}
+        return {'reply': _ticket_status_reply(desk.for_customer(customer_id), roman), 'sources': [], 'ticket': None}, 'ticket_status'
+    if customers is not None and store is not None and roman and re.search(r'\b(?:mera|meri)\b', question, re.IGNORECASE) and re.search(r'\border\b', question, re.IGNORECASE) and re.search(r'\b(?:kha|kahan|status)\b', question, re.IGNORECASE) and not re.search(r'\bQB[- ]?\d{4}\b', question, re.IGNORECASE):
+        reply, order_id = _sample_order_reply(customer_id, customers, store)
+        context['last_order_id'] = order_id
+        return {'reply': reply, 'sources': [], 'ticket': None}, 'order'
     policy = None
     if re.search(r'\bdelivery\b', question, re.IGNORECASE) and re.search(r'\b(?:fee|charges?|kitni|cost)\b', question, re.IGNORECASE):
         policy = ('03-delivery-times-and-fees.md', 'Delivery fee', 'Delivery times and fees › Delivery fee')
@@ -64,7 +117,7 @@ def _quick_customer_reply(message: str, customer_id: str, desk) -> dict | None:
     if policy:
         excerpt = _help_section(policy[0], policy[1])
         if excerpt:
-            return {'reply': f'{excerpt}\n\nFrom: {policy[2]}', 'sources': [policy[2]], 'ticket': None}
+            return {'reply': f'{excerpt}\n\nFrom: {policy[2]}', 'sources': [policy[2]], 'ticket': None}, 'policy'
     return None
 
 
@@ -99,6 +152,7 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
     app.state.sessions = {}
     app.state.security_lock = Lock()
     app.state.chat_windows = defaultdict(deque)
+    app.state.chat_context = {}
     app.state.login_failures = defaultdict(deque)
     app.state.login_locks = {}
     app.state.max_messages = max_messages if max_messages is not None else int(os.getenv('MAX_MESSAGES_PER_10_MIN', '20'))
@@ -174,6 +228,7 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
                 log_event(log_path, 'rate_limited', 'WARNING', customer_id=customer_id)
                 raise HTTPException(status_code=429, detail='Too many messages. Please try again later.')
             window.append(now)
+            conversation = app.state.chat_context.setdefault((customer_id, body.chat_id), {})
         handover = None
         try:
             message = body.message
@@ -181,11 +236,15 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
                 active_tokens = list(app.state.sessions)
             for token in active_tokens:
                 message = message.replace(token, '[SESSION]')
+            if _is_roman_urdu(message) or re.search(r'\broman\s+urdu\b', message, re.IGNORECASE):
+                conversation['language'] = 'roman'
             social = _social_reply(message)
-            quick = {'reply': social, 'sources': [], 'ticket': None} if social else _quick_customer_reply(message, customer_id, app.state.desk)
+            matched = ({'reply': social, 'sources': [], 'ticket': None}, 'social') if social else _quick_customer_reply(message, customer_id, app.state.desk, conversation, app.state.customers, app.state.store)
+            quick, kind = matched if matched is not None else (None, None)
             if quick is not None:
                 log_event(log_path, 'message_in', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=message)
                 log_event(log_path, 'message_out', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=quick['reply'])
+                conversation['last_kind'] = kind
                 return {'chat_id': body.chat_id, **quick}
             reason = detect_handover(message)
             if reason and callable(getattr(app.state.desk, 'create', None)):
@@ -205,6 +264,7 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
                 reply = f"I have sent your request to our support team. Ticket {handover['ticket_id']} is {handover['status']}. Our team replies within 24 hours."
                 log_event(log_path, 'message_in', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=message)
                 log_event(log_path, 'message_out', customer_id=customer_id, thread_id=f'{customer_id}:{body.chat_id}', text=reply)
+                conversation['last_kind'] = 'ticket_eta'
                 return {'chat_id': body.chat_id, 'reply': reply, 'sources': [], 'ticket': {'ticket_id': handover['ticket_id'], 'status': handover['status']}}
             if handover and handover.get('ok'):
                 existing_ticket = {'ticket_id': handover['ticket_id'], 'status': handover['status']}
@@ -215,6 +275,10 @@ def create_app(model=None, store=None, desk=None, search=None, customers=None, l
                 result['ticket'] = {'ticket_id': handover['ticket_id'], 'status': handover['status']}
                 if handover['ticket_id'] not in result['reply']:
                     result['reply'] += f"\n\nTicket {handover['ticket_id']} is {handover['status']}. Our team replies within 24 hours."
+            if re.search(r'\border\b', message, re.IGNORECASE):
+                conversation['last_kind'] = 'order'
+            elif result.get('ticket'):
+                conversation['last_kind'] = 'ticket_eta'
         except Exception:
             log_event(log_path, 'error', 'ERROR', customer_id=customer_id, where='chat', error='Customer chat could not complete.')
             result = {'reply': 'Sorry, I could not complete that request. Please contact support to request a ticket.', 'sources': [], 'ticket': None}
